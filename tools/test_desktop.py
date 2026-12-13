@@ -65,7 +65,7 @@ async def run():
      assert abs(result[4]-dict(left=32,center=210,right=388)[align])<.2,result
      assert max(map(abs,result[5:]))<.2,result
    assert await tab.evaluate("""()=>{
-      const glow={debug:true,forceGlow:true,chorusGlowEnabled:true};
+      const glow={fontSize:26,lineGap:11,debug:true,forceGlow:true,chorusGlowEnabled:true};
       receive({type:'settings',payload:glow});
       const source=document.querySelector('.fc-line-primary .fc-halo-source');
       const clip=()=>getComputedStyle(source).clipPath;
