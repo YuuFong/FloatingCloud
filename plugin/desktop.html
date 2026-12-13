@@ -1045,8 +1045,10 @@ const Core = window.FloatingCloudCore;
   .fc-text-box{position:relative;display:block;width:max-content;flex:none;padding:32px;margin:-32px;box-sizing:content-box;white-space:nowrap}
   /* Only the overflow row gets a stationary feather. All glyph layers
      translate together inside it, without animating a mask per frame. */
-  .fc-line.fc-wide{padding:0 var(--fc-gutter);justify-content:flex-start;
-    mask-image:linear-gradient(to right,transparent,#000 var(--fc-gutter),#000 calc(100% - var(--fc-gutter)),transparent)}
+  .fc-line.fc-wide{justify-content:flex-start;
+    mask-image:linear-gradient(to right,
+      transparent calc(var(--fc-pad-left) - var(--fc-gutter)),#000 var(--fc-pad-left),
+      #000 calc(100% - var(--fc-pad-right)),transparent calc(100% - var(--fc-pad-right) + var(--fc-gutter)))}
   .fc-line.fc-wide .fc-text-box{transform:translate3d(var(--fc-scroll,0px),0,0)}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
@@ -1264,15 +1266,19 @@ const Core = window.FloatingCloudCore;
       const left=parseFloat(style.getPropertyValue('--fc-left')||'32');
       const right=parseFloat(style.getPropertyValue('--fc-right')||'32');
       const gutter=Math.min(24,Math.max(12,this.settings.fontSize*.6),width/6);
+      // Measure against the same viewport for every line. Text length
+      // changes the scroll distance, never the alignment anchors.
+      const start=align==='center'?gutter:left;
+      const end=align==='center'?gutter:right;
+      const available=Math.max(1,width-start-end);
       const widths=this.rows.map(r=>r.firstChild?.firstChild?.offsetWidth);
+      this.stage.style.setProperty('--fc-pad-left',start+'px');
+      this.stage.style.setProperty('--fc-pad-right',end+'px');
+      this.stage.style.setProperty('--fc-gutter',gutter+'px');
       this.rows.forEach((r,i)=>{
         const text=widths[i];
         if(!Number.isFinite(text))return;
-        const extra=Math.max(0,text-width+2*gutter);
-        const space=Math.max(0,width-text-gutter-1);
-        r.style.setProperty('--fc-pad-left',(align==='left'?Math.min(left,space):align==='right'?gutter:0)+'px');
-        r.style.setProperty('--fc-pad-right',(align==='right'?Math.min(right,space):align==='left'?gutter:0)+'px');
-        r.style.setProperty('--fc-gutter',gutter+'px');
+        const extra=Math.max(0,text-available);
         r.classList.toggle('fc-wide',extra>0);
         r.fcTravel=extra;
         this.scrollRow(r,this.lastPosition);
@@ -1284,10 +1290,8 @@ const Core = window.FloatingCloudCore;
       const line=this.lines[i];
       if(!line)return;
       const p=time<=line.time?0:Core.wordScanProgress(line,time)??Core.lineProgress(this.lines,i,time);
-      // Leave both end words still long enough to read. Use song time
-      // rather than a timer so pauses and seeks need no extra handling.
-      const fraction=Math.max(0,Math.min(1,(p-.08)/.84));
-      const x=(-row.fcTravel*fraction).toFixed(2)+'px';
+      // Tie travel directly to playback, including pauses and seeks.
+      const x=(-row.fcTravel*p).toFixed(2)+'px';
       if(row.fcX!==x){row.style.setProperty('--fc-scroll',x);row.fcX=x;}
     }
     draw() {

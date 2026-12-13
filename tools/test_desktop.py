@@ -152,9 +152,20 @@ async def run():
       const row=view.rows[0],rect=()=>row.querySelector('.fc-text-base').getBoundingClientRect();
       const show=text=>{view.setLines(make(text));view.update(0,0,0)};
       show('A');
-      const letter=rect().width;
-      show('A'.repeat(Math.floor(367/letter)));
-      if(row.fcTravel || rect().left<0 || rect().right>420)throw Error('wasted width '+align);
+      const anchor=rect();
+      // Fits the window but exceeds the fixed side-aligned viewport.
+      show('A'.repeat(Math.ceil(350/anchor.width)));
+      if(align==='center'){
+        if(row.fcTravel)throw Error('center width changed');
+      }else{
+        if(!row.fcTravel)throw Error('borrowed margin '+align);
+        const x=rect().left;
+        if(align==='left'&&Math.abs(anchor.left-x)>1)throw Error('left anchor');
+        view.update(0,.04,400);
+        if(rect().left>=x)throw Error('delayed scroll');
+        view.update(0,1,10000);
+        if(align==='right'&&Math.abs(anchor.right-rect().right)>1)throw Error('right anchor');
+      }
       show('We walk along the river until the last lights disappear behind the hills');
       const first=rect();
       if(!row.fcTravel||first.left<0||getComputedStyle(row).maskImage==='none')throw Error('overflow '+align);
