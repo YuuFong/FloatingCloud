@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.0-beta';
+  const VERSION = '0.5.1-beta';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -533,6 +533,9 @@
      flashes primary before draw() changes it to the scan-enabled base color. */
   .fc-stage.fc-scan-enabled .fc-line-secondary.fc-promoting .fc-text-base{color:var(--fc-next)}
   .fc-text-highlight{display:block;position:absolute;inset:32px;color:var(--fc-highlight);pointer-events:none;clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0);white-space:pre}
+  /* Keep the sung portion luminous even when NetEase has no chorus data.
+     The static glyph shadow follows the existing scan clip, never the base. */
+  .fc-scan-light .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-scan-alpha));overflow:clip;overflow-clip-margin:12px;clip-path:inset(-12px calc(100% - var(--fc-progress,0%)) -12px -12px)}
   .fc-text-feather{display:none;position:absolute;inset:32px;pointer-events:none;white-space:pre}
   /* Keep the played glyphs fully bright; paint only a narrow soft tail past
      the clip edge. The text paint path avoids animated mask-image on WebView2. */
@@ -637,8 +640,10 @@
       v.setProperty('--fc-glow-rgb',(s.debug&&s.backdrop==='light'||s.foregroundMode==='dark')?'17,24,39':'255,255,255');
       v.setProperty('--fc-glow-blur',radius+'px');
       v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
-      v.setProperty('--fc-glow-alpha',String(alpha*s.glowAlpha/68));
-      v.setProperty('--fc-glow-far-alpha',String(alpha*s.glowOuter/68));
+      this.stage.classList.toggle('fc-scan-light',Boolean(s.chorusGlowEnabled&&s.enableWordScan&&s.chorusGlowIntensity>0));
+      v.setProperty('--fc-scan-alpha',String(Math.min(.85,alpha*s.glowAlpha/52)));
+      v.setProperty('--fc-glow-alpha',String(Math.min(1,alpha*s.glowAlpha/44)));
+      v.setProperty('--fc-glow-far-alpha',String(Math.min(1,alpha*s.glowOuter/36)));
       if(!(s.debug&&s.forceGlow) && (!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0))
         this.setGlow(false);
     }
@@ -1011,8 +1016,8 @@
       ]]
     ];
     configs.push(
-      ['__section','副歌辉光','有可靠副歌区间时，主行字体逐渐发光'],
-      ['chorusGlowEnabled','启用高潮歌词辉光（有可靠区间时生效）','checkbox'],
+      ['__section','副歌辉光','已唱部分柔光高亮，有可靠副歌区间时整行增强'],
+      ['chorusGlowEnabled','启用高亮柔光与副歌辉光','checkbox'],
       ['chorusGlowIntensity','辉光强度','range',0,100,1],
       ['chorusGlowStyle','辉光范围','select',[
         {value:'soft',label:'轻柔'},{value:'standard',label:'标准'}

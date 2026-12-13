@@ -74,7 +74,7 @@ POINT dragWindowOrigin{};
 bool visible = false;
 bool webReady = false;
 int width = 740;
-int lyricTop=112,lyricBottom=212,barTop=71,barCenter=370,barSize=32;
+int lyricTop=112,lyricBottom=212,barTop=71,barCenter=370,barSize=32,barIcon=15;
 bool forceUnlock=false,mockLock=false;
 HHOOK clickHook=nullptr;
 constexpr UINT clickMessage=WM_APP+250;
@@ -126,14 +126,36 @@ void sendToWeb(const char* type, const std::string& payload) {
     std::wstring wide=toWide(json);
     if (!wide.empty()) web->PostWebMessageAsJson(wide.c_str());
 }
+// Screen edges relative to the lyric HWND, in physical pixels. Use the
+// lyric rows to choose a monitor even when the header is off screen.
+void publishWorkArea(HWND h,bool force=false){
+    RECT r{};
+    if(!webReady||!GetWindowRect(h,&r))return;
+    RECT rows{r.left,r.top+lyricTop,r.right,r.top+lyricBottom};
+    MONITORINFO info{sizeof(info)};
+    if(!GetMonitorInfoW(MonitorFromRect(&rows,MONITOR_DEFAULTTONEAREST),&info))return;
+    const auto& w=info.rcWork;
+    RECT edges{std::max(0L,w.left-r.left),std::max(0L,w.top-r.top),
+               std::max(0L,r.right-w.right),std::max(0L,w.bottom-r.top)};
+    // Away from the top and side boundaries no alternate placement is
+    // needed. Do not request a WebView measurement on every drag pixel.
+    if(!edges.left&&!edges.right&&!edges.top)edges.bottom=100000;
+    static RECT last{};
+    if(!force && last.left==edges.left && last.top==edges.top && last.right==edges.right && last.bottom==edges.bottom)return;
+    last=edges;
+    char json[160];
+    std::snprintf(json,sizeof(json),R"({"left":%ld,"top":%ld,"right":%ld,"bottom":%ld})",
+        edges.left,edges.top,edges.right,edges.bottom);
+    sendToWeb("work",json);
+}
 // Preserve the exact user-dragged virtual-desktop top-left coordinate.
 // Older builds clamped the FULL window to rcWork on every resize/restart.
 // That moved a perfectly usable lyric surface near the screen edge and
 // appeared as a mysterious "position drift". Rescue only off-screen lyrics.
 POINT visiblePosition(int x, int y) {
-    const int kLyricsTop=lyricTop, kLyricsBottomMargin=8;
+    const int kLyricsTop=lyricTop;
     constexpr int kVisibleWidth=64, kVisibleHeight=16;
-    RECT lyricRect{x,y+kLyricsTop,x+width,y+height-kLyricsBottomMargin};
+    RECT lyricRect{x,y+kLyricsTop,x+width,y+lyricBottom};
     HMONITOR monitor=MonitorFromRect(&lyricRect,MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};
     if(monitor && GetMonitorInfoW(monitor,&mi)) {
@@ -148,7 +170,7 @@ POINT visiblePosition(int x, int y) {
             return POINT{x,y};
         const int minX=work.left-width+kVisibleWidth;
         const int maxX=work.right-kVisibleWidth;
-        const int minY=work.top+kVisibleHeight-height+kLyricsBottomMargin;
+        const int minY=work.top+kVisibleHeight-lyricBottom;
         const int maxY=work.bottom-kVisibleHeight-kLyricsTop;
         x=std::clamp(x,std::min(minX,maxX),std::max(minX,maxX));
         y=std::clamp(y,std::min(minY,maxY),std::max(minY,maxY));
@@ -209,7 +231,8 @@ void checkLockedHover(bool clicked=false) {
     RECT bridge=popupArea;
     if(popupVisible) {
         bridge.left-=10;bridge.right+=10;
-        bridge.bottom=std::max(bridge.bottom,lyricArea.top+2);
+        if(popupArea.top>=lyricArea.bottom)bridge.top=lyricArea.bottom-2;
+        else bridge.bottom=std::max(bridge.bottom,lyricArea.top+2);
     }
     const bool travellingToIcon=popupVisible && PtInRect(&bridge,point);
     if(!clicked && !forceUnlock && !withinLyrics && !withinPopup && !travellingToIcon) {hideUnlockButton();return;}
@@ -222,8 +245,7 @@ void checkLockedHover(bool clicked=false) {
     if(!GetWindowRect(main,&owner))return;
     const int x=owner.left+barCenter-barSize/2;
     const int y=owner.top+barTop;
-    // A fully transparent icon-only popup stays clickable. No rectangle
-    // or dark background appears behind the same ♙ symbol as the toolbar.
+    // Place the icon at the center of the measured lock button.
     SetWindowPos(unlockButton,HWND_TOPMOST,x,y,buttonWidth,buttonHeight,
         SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
@@ -269,20 +291,25 @@ LRESULT CALLBACK unlockProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             HDC dc=BeginPaint(h,&ps);
             RECT rect{};
             GetClientRect(h,&rect);
-            // Color-keyed black-blue surface: only the white toolbar symbol
-            // remains visible, with a clickable transparent 32x32 hitbox.
+            // The popup background uses a color key.
             HBRUSH clear=CreateSolidBrush(RGB(1,2,3));
             FillRect(dc,&rect,clear);
             DeleteObject(clear);
             SetBkMode(dc,TRANSPARENT);
             SetTextColor(dc,RGB(240,245,255));
-            HFONT font=CreateFontW(-MulDiv(rect.bottom,23,32),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
-                DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI Symbol");
-            auto old=SelectObject(dc,font);
-            DrawTextW(dc,L"♙",-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-            SelectObject(dc,old);
-            DeleteObject(font);
+            // Open padlock on the same 24-unit grid as the toolbar SVG.
+            const int cx=rect.right/2,cy=rect.bottom/2;
+            auto unit=[](int n){return MulDiv(n,barIcon,24);};
+            HPEN pen=CreatePen(PS_SOLID,std::max(1,unit(2)),RGB(240,245,255));
+            auto oldPen=SelectObject(dc,pen);
+            auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+            RoundRect(dc,cx-unit(8),cy-unit(2),cx+unit(8)+1,cy+unit(10)+1,unit(4),unit(4));
+            MoveToEx(dc,cx-unit(5),cy-unit(2),nullptr);
+            LineTo(dc,cx-unit(5),cy-unit(5));
+            Arc(dc,cx-unit(5),cy-unit(10),cx+unit(5),cy,
+                cx+unit(5),cy-unit(5),cx-unit(5),cy-unit(5));
+            MoveToEx(dc,cx,cy+unit(3),nullptr);LineTo(dc,cx,cy+unit(6));
+            SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
             EndPaint(h,&ps);
             return 0;
         }
@@ -302,11 +329,12 @@ void webReceived(ICoreWebView2WebMessageReceivedEventArgs* args) {
     std::wstring cmd(str);
     CoTaskMemFree(str);
     if(cmd.rfind(L"layout:",0)==0){
-        int t,b,y,x,size,full,force,mock;
-        if(swscanf_s(cmd.c_str(),L"layout:%d,%d,%d,%d,%d,%d,%d,%d",&t,&b,&y,&x,&size,&full,&force,&mock)==8 &&
-           t>0 && b>t && full>=b && full<=2000 && size>0 && size<=256){
-            lyricTop=t;lyricBottom=b;barTop=y;barCenter=x;barSize=size;
+        int t,b,y,x,size,full,icon,force,mock;
+        if(swscanf_s(cmd.c_str(),L"layout:%d,%d,%d,%d,%d,%d,%d,%d,%d",&t,&b,&y,&x,&size,&full,&icon,&force,&mock)==9 &&
+           t>0 && b>t && full>=b && full<=2000 && size>=4 && size<=256){
+            lyricTop=t;lyricBottom=b;barTop=y;barCenter=x;barSize=size;barIcon=std::clamp(icon,4,size);
             forceUnlock=force!=0;if(mockLock!=(mock!=0)){mockLock=mock!=0;setLock(locked);}
+            if(unlockButton)InvalidateRect(unlockButton,nullptr,TRUE);
             hideUnlockButton();PostMessageW(hwnd.load(),kHeight,full,0);
             checkLockedHover();
         }
@@ -381,6 +409,7 @@ void initWebView() {
                                     BOOL success=FALSE;
                                     if (!args || FAILED(args->get_IsSuccess(&success)) || !success) {state.store(3);return S_OK;}
                                     webReady=true; state.store(2);
+                                    publishWorkArea(hwnd.load(),true);
                                     sendToWeb("settings",latestSettings);
                                     sendToWeb("lyrics",latestLyrics);
                                     sendToWeb("timeline",latestFrame);
@@ -492,7 +521,9 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             lyricPointerDown=false;return 0;
         case WM_MOUSELEAVE:
             forwardMouse(msg,wp,lp);return 0;
-        case WM_SIZE:sizeController();return 0;
+        case WM_MOVE:case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:
+            publishWorkArea(h);break;
+        case WM_SIZE:sizeController();publishWorkArea(h);return 0;
         case kSpectrumSwitch: {
             // WASAPI shutdown can wait for a capture thread / COM audio call.
             // NEVER join that thread synchronously through BetterNCM's JS

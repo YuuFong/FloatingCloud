@@ -36,14 +36,28 @@ async def run():
        const rect=el=>el.getBoundingClientRect();
        const text=rect(row.querySelector('.fc-text-base')),bar=rect(toolbar);
        const layout=sent.at(-1).slice(7).split(',').map(Number);
-       return [layout[2],layout[3],bar.top,bar.left+bar.width/2,
+       const icons=Array.from(toolbar.querySelectorAll('svg'),rect);
+       if(icons.length!==8||icons.some(i=>Math.abs(i.top+i.height/2-bar.top-bar.height/2)>.1))throw Error('icon baseline');
+       const center=i=>i.left+i.width/2;
+       if(Math.abs(center(icons[3])-center(bar))>.1)throw Error('play axis');
+       return [layout[2],layout[3]-center(icons[6])*devicePixelRatio,bar.top,
+          [icons[0].left,center(bar),icons[7].right][['left','center','right'].indexOf(align)],
           [text.left,text.left+text.width/2,text.right][['left','center','right'].indexOf(align)],
           ...['.fc-text-highlight','.fc-near','.fc-far'].map(k=>rect(row.querySelector(k)).left-text.left)];
      }""",[align,bg])
-     assert abs(result[0]-71*scale)<=.5 and abs(result[1]-210*scale)<=.5,result
-     assert abs(result[2]-71)<.1 and abs(result[3]-210)<.1,result
+     assert abs(result[0]-71*scale)<=.5 and abs(result[1])<=.51,result
+     assert abs(result[2]-71)<.1 and abs(result[3]-result[4])<.1,result
      assert abs(result[4]-dict(left=32,center=210,right=388)[align])<.2,result
      assert max(map(abs,result[5:]))<.2,result
+   assert await tab.evaluate("""()=>{
+      receive({type:'work',payload:{top:100*devicePixelRatio,left:0,right:0,bottom:600*devicePixelRatio}});
+      const layout=sent.at(-1).slice(7).split(',').map(Number);
+      const lower=layout[2]>=layout[1] && layout[5]>=layout[2]+layout[4] && toolbar.getBoundingClientRect().top>=200;
+      receive({type:'work',payload:{top:0,left:0,right:0,bottom:600*devicePixelRatio}});
+      receive({type:'settings',payload:{chorusGlowEnabled:true}});
+      const scan=getComputedStyle(document.querySelector('.fc-text-highlight'));
+      return lower && !root.classList.contains('below') && scan.textShadow!=='none';
+   }""")
    await tab.evaluate("""()=>{
       receive({type:'settings',payload:{lineGap:-8,fontSize:26}});
       receive({type:'lyrics',payload:{trackKey:'test',revision:2,lines:sample}});
