@@ -38,8 +38,8 @@ async def run():
       const slots=Array.from(toolbar.querySelectorAll('[data-quick]'));
       if(slots.length!==5||slots.some(b=>getComputedStyle(b.querySelector('.quick-icon')).opacity!=='1'))return false;
       const centers=slots.map(b=>{const r=b.querySelector('.quick-icon').getBoundingClientRect();return r.left+r.width/2});
-      if(centers.slice(1).some((v,i)=>Math.abs(v-centers[i]-36)>.15))throw Error('quick slots '+centers);
-      window.small=slots[0].querySelector('.quick-icon').getBoundingClientRect().left;
+      if(centers.slice(1).some((v,i)=>Math.abs(v-centers[i]-42.75)>.15))throw Error('quick slots '+centers);
+      window.quickCenters=centers;
       sent.length=0;
       for(const b of slots)b.click();
       const actions=sent.filter(a=>a!=='controlsOpen');
@@ -47,7 +47,7 @@ async def run():
       return actions.join(',')==='fontSmaller,fontLarger,refreshLyrics,toggleSpectrum,cycleAlign';
    }""")
    await tab.wait_for_timeout(280)
-   small_x=await tab.evaluate('small')
+   assert await tab.evaluate('''()=>{const c=[...toolbar.querySelectorAll('.normal-icon')].map(e=>{const r=e.getBoundingClientRect();return r.x+r.width/2});return Math.abs(c[0]-quickCenters[0])<.1 && Math.abs(c[4]-quickCenters[4])<.1}''')
    for align in ['left','center','right']:
     for bg in ['dark','light','gray','mixed']:
      result=await tab.evaluate("""([align,backdrop])=>{
@@ -63,13 +63,13 @@ async def run():
        if(Math.abs(center(icons[1])-(center(icons[0])+center(icons[2]))/2)>.12)throw Error('seek midpoint');
        if(icons[7].width>=icons[6].width)throw Error('close size');
        return [layout[2],layout[3]-center(icons[3])*devicePixelRatio,bar.top,
-          [small,center(bar),icons[7].right][['left','center','right'].indexOf(align)],
+          [icons[0].left,center(bar),icons[7].right][['left','center','right'].indexOf(align)],
           [text.left,text.left+text.width/2,text.right][['left','center','right'].indexOf(align)],
           ...['.fc-text-highlight','.fc-near','.fc-far'].map(k=>rect(row.querySelector(k)).left-text.left)];
      }""",[align,bg])
      assert abs(result[0]-71*scale)<=.5 and abs(result[1])<=.51,result
      assert abs(result[2]-71)<.1 and abs(result[3]-result[4])<.1,result
-     assert abs(result[4]-dict(left=small_x,center=210,right=360.15)[align])<.2,result
+     assert abs(result[4]-dict(left=60,center=210,right=360.15)[align])<.2,result
      assert max(map(abs,result[5:]))<.2,result
    assert await tab.evaluate("""()=>{
       const glow={fontSize:26,lineGap:11,debug:true,forceGlow:true,chorusGlowEnabled:true};
@@ -130,14 +130,44 @@ async def run():
      await tab.wait_for_function("view.rows[0].getAnimations().some(a=>a.animationName==='fc-focus-out')",timeout=2500)
      assert await tab.evaluate("""pair=>{
        const out=view.rows[0].getAnimations().find(a=>a.animationName==='fc-focus-out');
-       const incoming=view.rows[pair?2:1].getAnimations().find(a=>a.animationName==='fc-focus-in');
+       const incoming=view.rows[2].getAnimations().find(a=>a.animationName==='fc-focus-in');
        const radii=f=>f.effect.getKeyframes().map(k=>parseFloat(k.filter.slice(5)));
-       return radii(out)[0]===0 && radii(out).at(-1)>0 &&
+       return (pair || getComputedStyle(view.rows[1]).filter==='none') &&
+           radii(out)[0]===0 && radii(out).at(-1)>0 &&
            radii(incoming)[0]>0 && radii(incoming).at(-1)===0 &&
            (!pair || view.rows[3].getAnimations().some(a=>a.animationName==='fc-focus-in'));
      }""",pair)
      await tab.wait_for_function("view.index===1 && !view.busy")
-     assert await tab.evaluate("view.rows.every(r=>getComputedStyle(r).filter==='none')")
+     assert await tab.evaluate("view.rows.slice(0,2).every(r=>getComputedStyle(r).filter==='none') && getComputedStyle(view.rows[2]).filter.startsWith('blur')")
+     await tab.evaluate("receive({type:'timeline',payload:{positionMs:1300,playing:false}})")
+     await tab.wait_for_function("view.track.classList.contains('fc-reverse') && view.rows[0].classList.contains('fc-focusing')",timeout=2000)
+     if not pair:
+      assert await tab.evaluate("getComputedStyle(view.rows[1]).filter==='none'")
+     await tab.wait_for_function("view.index===0 && !view.busy")
+     assert await tab.evaluate("view.rows.slice(0,2).every(r=>getComputedStyle(r).filter==='none')")
+   for align in ['left','right','center']:
+    assert await tab.evaluate("""align=>{
+      receive({type:'settings',payload:{align,fontSize:26,enableWordScan:true}});
+      const make=text=>[{text,time:0,duration:10000,words:[]}];
+      const row=view.rows[0],rect=()=>row.querySelector('.fc-text-base').getBoundingClientRect();
+      const show=text=>{view.setLines(make(text));view.update(0,0,0)};
+      show('A');
+      const letter=rect().width;
+      show('A'.repeat(Math.floor(367/letter)));
+      if(row.fcTravel || rect().left<0 || rect().right>420)throw Error('wasted width '+align);
+      show('We walk along the river until the last lights disappear behind the hills');
+      const first=rect();
+      if(!row.fcTravel||first.left<0||getComputedStyle(row).maskImage==='none')throw Error('overflow '+align);
+      view.update(0,.5,5000);
+      const middle=rect();
+      view.update(0,1,9999);
+      const end=rect();
+      if(!(first.left>middle.left&&middle.left>end.left&&end.right<=420))throw Error('scroll '+align);
+      view.update(0,.5,5000);
+      if(Math.abs(rect().left-middle.left)>.1)throw Error('seek '+align);
+      show('short');
+      return !row.fcTravel && getComputedStyle(row).maskImage==='none';
+    }""",align)
    for width in [240,300,740]:
     await tab.set_viewport_size({'width':width,'height':300})
     assert await tab.evaluate("""()=>{

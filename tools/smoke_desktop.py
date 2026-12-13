@@ -7,7 +7,7 @@ assert 'id="drag"' not in html, 'old drag bar still present'
 assert 'id="play-pause"' in html and 'seekForward' in html
 assert 'id="music"' not in html, 'song information button should be removed'
 assert 'drawIcon(button,key,quick=false)' in html and 'place-items:center' in html
-assert 'play.left+play.width/2' in html and 'case \'work\'' in html
+assert 'const unlockX=center' in html and 'case \'work\'' in html
 assert 'transform:translate(-50%,9px)' in html, 'toolbar must animate upward from below'
 assert 'applySpectrumGeometry' in html and 'spectrumBarWidth' in html and 'spectrumGap' in html, 'independent real-time bar width/spacing missing'
 assert '32*barWidth+31*gap' in html and 'available/total' in html, 'bar width and gap must fit narrow windows'

@@ -33,7 +33,15 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar button[data-action^="seek"] .normal-icon{width:calc(2 * var(--icon-size))}
 #toolbar [data-action="seekForward"] .normal-icon{position:relative;left:calc(-.125 * (var(--cell) + var(--icon-gap)))}
 #toolbar .fc-tools-left{width:calc(4 * var(--cell) + 3 * var(--icon-gap));justify-content:flex-end}
-#root.settings-open #toolbar button[data-action^="seek"]{width:var(--cell)}
+/* Space the five quick actions across the original first and last centers. */
+#root.settings-open #toolbar .fc-tools-left,#root.settings-open #toolbar .fc-tools-right{display:contents}
+#root.settings-open #toolbar{width:var(--bar-span)}
+#root.settings-open #toolbar button{position:absolute;top:0;transform:translateX(-50%)}
+#root.settings-open #toolbar{height:var(--bar-size)}
+#root.settings-open #toolbar button[data-quick]{width:var(--cell);left:calc(var(--quick-first) + var(--slot) * var(--quick-step))}
+#root.settings-open #toolbar #gear{left:calc(50% + 2 * var(--step))}
+#root.settings-open #toolbar button[data-action="lock"]{left:calc(50% + 3 * var(--step))}
+#root.settings-open #toolbar button[data-action="close"]{left:calc(50% + 4 * var(--step))}
 #toolbar button[data-action="close"] svg{width:var(--close-size);height:var(--close-size)}
 #root.below #toolbar{transform:translate(-50%,-9px)}
 #root.below.controls-open #toolbar,#root.below.forceBar #toolbar{transform:translate(-50%,0)}
@@ -124,7 +132,8 @@ const shortcuts={
  previous:['refreshLyrics','重新获取当前歌词'],toggle:['toggleSpectrum','切换频谱'],next:['cycleAlign','切换对齐方式']
 };
 const slots=Array.from(toolbar.querySelectorAll('[data-action]')).filter(b=>shortcuts[b.dataset.action]);
-for(const b of slots){
+for(const [i,b] of slots.entries()){
+ b.style.setProperty("--slot",i);
  b.dataset.normalTitle=b.title;
  b.dataset.quick=shortcuts[b.dataset.action][0];
 }
@@ -170,6 +179,9 @@ function applyLayout(){
  const y=below?lower:g.bar;
  root.classList.toggle('below',below);
  const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
+ const spacing=cell+gap;
+ css('bar-span',span);css('step',spacing);
+ css('quick-first',span/2-3.75*spacing);css('quick-step',4.75*spacing/4);
  css('rows-top',g.top);css('bar-top',y);css('bar-center',center);css('bar-size',g.size);
  css('cell',cell);css('icon-size',icon);css('icon-gap',gap);css('close-size',icon*closeScale);
  root.style.setProperty('--fc-line-pitch',g.pitch+'px');
@@ -177,18 +189,18 @@ function applyLayout(){
 
  root.style.background=s.debug&&({light:'#eee',dark:'#161821',gray:'#808080',mixed:'linear-gradient(120deg,#111,#c45,#fff,#408)'}[s.backdrop])||'';
  syncShortcuts();
- // The two font controls use regular slots, even when the wider
- // seek controls are visible. Keep a stable lyric anchor in both states.
+ // Ordinary seek buttons occupy 1.5 slots. Keep their edge as the
+ // lyric anchor even while the quick panel is open or controls avoid an edge.
  const bounds=stage.getBoundingClientRect();
- const play=document.getElementById('play-pause').getBoundingClientRect();
- const unlockX=play.left+play.width/2;
+ const unlockX=center;
  const step=anchor.cell+anchor.gap;
- const smallLeft=anchor.center-3*step-anchor.icon/2;
+ const seekLeft=anchor.center-3.75*step-anchor.icon;
  const closeRight=anchor.center+4*step+anchor.icon*closeScale/2;
- const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-closeRight;
+ const edge=s.align==='left'?seekLeft-bounds.left:bounds.right-closeRight;
  const pad=Math.max(0,Math.min(bounds.width-48,edge));
  stage.style.setProperty('--fc-left',(s.align==='left'?pad:Math.min(32,bounds.width*.1))+'px');
  stage.style.setProperty('--fc-right',(s.align==='right'?pad:Math.min(32,bounds.width*.1))+'px');
+ view?.fitRows();
  postAction('layout:'+[g.top,bottom,y,unlockX,g.size,below?lower+g.size+6:g.height,icon].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
 }
 window.addEventListener('resize',applyLayout);

@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.4-beta';
+  const VERSION = '0.5.5-beta';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -581,7 +581,7 @@
   .fc-line-secondary.fc-incoming{opacity:0}
   @keyframes fc-focus-in{
     from{filter:blur(var(--fc-focus-radius))}
-    85%,to{filter:blur(0)}
+    75%,to{filter:blur(0)}
   }
   .fc-translation-placeholder{--fc-exit-opacity:.55}
   @keyframes fc-focus-out{
@@ -589,7 +589,10 @@
     to{filter:blur(var(--fc-exit-radius));opacity:0}
   }
   @media (prefers-reduced-motion:no-preference){
-    .fc-roll-blur.fc-rolling .fc-line:is(.fc-promoting,.fc-focusing){
+    .fc-roll-blur .fc-line:nth-child(n+3){filter:blur(var(--fc-focus-radius))}
+    .fc-roll-blur .fc-track.fc-reverse .fc-line:nth-child(n+3){filter:none}
+    .fc-roll-blur .fc-reverse .fc-line.fc-above{filter:blur(var(--fc-focus-radius))}
+    .fc-roll-blur.fc-rolling .fc-line.fc-focusing{
       animation:fc-focus-in var(--fc-roll-ms) ease-out both
     }
     .fc-roll-blur.fc-rolling .fc-line:is(.fc-leaving,.fc-pair-leaving){
@@ -598,25 +601,30 @@
   }
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
-  .fc-text-box{position:relative;display:block;max-width:100%;padding:32px;margin:-32px;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fc-text-box{position:relative;display:block;width:max-content;flex:none;padding:32px;margin:-32px;box-sizing:content-box;white-space:nowrap}
+  /* Only the overflow row gets a stationary feather. All glyph layers
+     translate together inside it, without animating a mask per frame. */
+  .fc-line.fc-wide{padding:0 var(--fc-gutter);justify-content:flex-start;
+    mask-image:linear-gradient(to right,transparent,#000 var(--fc-gutter),#000 calc(100% - var(--fc-gutter)),transparent)}
+  .fc-line.fc-wide .fc-text-box{transform:translate3d(var(--fc-scroll,0px),0,0)}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
-  .fc-text-base{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+  .fc-text-base{display:block;white-space:pre;overflow:hidden}
   .fc-halo{position:absolute;inset:32px;white-space:pre;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,filter var(--fc-fade) ease}
-  .fc-text-highlight,.fc-text-feather{overflow:hidden;text-overflow:ellipsis}
+  .fc-text-highlight,.fc-text-feather{overflow:hidden}
   .fc-text-box{isolation:isolate}
-  /* Ellipsize the halo source before diffusing it outside the text box. */
+  /* The halo shares the full glyph width, including during horizontal travel. */
   .fc-halo{z-index:-1;color:rgb(var(--fc-glow-rgb));text-shadow:none}
   .fc-near{filter:blur(calc(var(--fc-glow-blur) * .5))}
   .fc-far{filter:blur(calc(var(--fc-glow-wide) * .5))}
   /* Clip only the light source to the sung prefix. Its parent supplies
      the diffusion, so the moving edge stays soft and the scan stays sharp. */
   .fc-halo{overflow:visible}
-  .fc-halo-source{display:block;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+  .fc-halo-source{display:block;overflow:hidden;white-space:pre}
   .fc-follow-scan .fc-halo-source{clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-near{opacity:var(--fc-glow-alpha)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
-  .fc-line{box-sizing:border-box;padding:0 var(--fc-right,32px) 0 var(--fc-left,32px)}
+  .fc-line{box-sizing:border-box;padding:0 var(--fc-pad-right,var(--fc-right,32px)) 0 var(--fc-pad-left,var(--fc-left,32px))}
   .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
@@ -663,7 +671,7 @@
   .fc-advanced{margin:18px 0;padding:12px 16px;border:1px solid var(--fc-border);border-radius:10px}
   .fc-advanced summary{cursor:pointer;font-size:13px;font-weight:600}
   .fc-mini{font-size:12px;opacity:.76;line-height:1.6}
-  .fc-control select{max-width:100%;text-overflow:ellipsis}
+  .fc-control select{max-width:100%}
   .fc-form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:13px 18px}
   .fc-control{display:flex;flex-direction:column;gap:7px;font-size:13px}
   .fc-control small{font-size:11px;opacity:.68}
@@ -695,6 +703,11 @@
       this.presentation = new window.taskbarLyricsPresentation.PresentationCoordinator();
       this.renderTrackId = 0;
       this.glowActive = false;
+      if(typeof ResizeObserver!=='undefined'){
+        this.resize=new ResizeObserver(()=>this.fitRows());
+        this.resize.observe(stage);
+        for(const row of this.rows)this.resize.observe(row,{box:'border-box'});
+      }
     }
     applySettings(s) {
       const old=this.settings;
@@ -774,7 +787,8 @@
       this.track.style.transition = 'none';
       this.track.style.transform = 'translate3d(0,0,0)';
       this.stage.classList.remove('fc-rolling');
-      this.rows.forEach(r=>{r.classList.remove('fc-leaving','fc-promoting','fc-pair-leaving','fc-focusing');r.style.fontSize='';r.style.transform='';});
+      this.track.classList.remove('fc-reverse','fc-no-anim');
+      this.rows.forEach(r=>{r.classList.remove('fc-leaving','fc-promoting','fc-pair-leaving','fc-focusing','fc-above');r.style.fontSize='';r.style.transform='';});
     }
     renderRow(rowIndex, lineIndex, translation=false) {
       const r=this.rows[rowIndex],line=this.lines[lineIndex];
@@ -783,6 +797,7 @@
       r.style.fontSize='';r.style.transform='';
       r.className='fc-line '+(translation?'fc-line-translation'+(missingTranslation?' fc-translation-placeholder':''):
         primary?'fc-line-primary':'fc-line-secondary');
+      if(r.firstChild)this.resize?.unobserve(r.firstChild);
       r.replaceChildren();
       const box=el('div','fc-text-box');
       const content=translation
@@ -798,6 +813,41 @@
       const timed=!translation&&Core.wordScanProgress(line,line?.time??0)!==null;
       this.scanRows[rowIndex]=translation?null:{mode:timed?'yrc':'lrc',node:box,lineIndex};
       r.append(box);
+      r.fcLineIndex=lineIndex;
+      this.resize?.observe(box);
+    }
+    fitRows(){
+      if(!this.settings||!this.stage.clientWidth)return;
+      const width=this.stage.clientWidth,align=this.settings.align;
+      const style=getComputedStyle(this.stage);
+      const left=parseFloat(style.getPropertyValue('--fc-left')||'32');
+      const right=parseFloat(style.getPropertyValue('--fc-right')||'32');
+      const gutter=Math.min(24,Math.max(12,this.settings.fontSize*.6),width/6);
+      const widths=this.rows.map(r=>r.firstChild?.firstChild?.offsetWidth);
+      this.rows.forEach((r,i)=>{
+        const text=widths[i];
+        if(!Number.isFinite(text))return;
+        const extra=Math.max(0,text-width+2*gutter);
+        const space=Math.max(0,width-text-gutter-1);
+        r.style.setProperty('--fc-pad-left',(align==='left'?Math.min(left,space):align==='right'?gutter:0)+'px');
+        r.style.setProperty('--fc-pad-right',(align==='right'?Math.min(right,space):align==='left'?gutter:0)+'px');
+        r.style.setProperty('--fc-gutter',gutter+'px');
+        r.classList.toggle('fc-wide',extra>0);
+        r.fcTravel=extra;
+        this.scrollRow(r,this.lastPosition);
+      });
+    }
+    scrollRow(row,time){
+      if(!row?.fcTravel)return;
+      const i=row.fcLineIndex;
+      const line=this.lines[i];
+      if(!line)return;
+      const p=time<=line.time?0:Core.wordScanProgress(line,time)??Core.lineProgress(this.lines,i,time);
+      // Leave both end words still long enough to read. Use song time
+      // rather than a timer so pauses and seeks need no extra handling.
+      const fraction=Math.max(0,Math.min(1,(p-.08)/.84));
+      const x=(-row.fcTravel*fraction).toFixed(2)+'px';
+      if(row.fcX!==x){row.style.setProperty('--fc-scroll',x);row.fcX=x;}
     }
     draw() {
       const index=Math.max(0,this.index??0);
@@ -809,6 +859,7 @@
       } else {
         for(let row=0;row<4;row++)this.renderRow(row,index+row);
       }
+      this.fitRows();
     }
     renderScan(progress, timeMs, scan) {
       if (!scan) return;
@@ -856,6 +907,7 @@
         this.lastPosition,this.scanRows[0]);
       void this.track.offsetHeight;
       this.track.classList.remove('fc-no-anim');
+      this.fitRows();
       this.busy=false;
       const pending=this.pending;this.pending=null;
       if(pending)this.update(pending.index,pending.progress,pending.timeMs,pending.chorusActive);
@@ -879,6 +931,9 @@
       this.setGlow(Boolean((this.settings?.debug && this.settings.forceGlow) || chorusActive && this.settings?.chorusGlowEnabled &&
         this.settings?.enableWordScan && this.settings?.chorusGlowIntensity>0));
       this.stage.style.opacity='1'; this.lastPosition=timeMs;
+      for(const row of this.rows){
+        if(row.fcTravel && row.fcLineIndex===index)this.scrollRow(row,timeMs);
+      }
       if (index<0) {index=0;progress=0;}
       const target=this.frameAt(index,progress,timeMs);
       if (this.index === null) {
@@ -888,7 +943,8 @@
       }
       if (this.busy) {
         this.pending={index,progress,timeMs,chorusActive};
-        if(index===this.index+1) this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
+        if(this.track.classList.contains('fc-reverse'))this.renderScan(progress,timeMs,this.scanRows[0]);
+        else if(index===this.index+1) this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
         return;
       }
       const reduced=Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -897,7 +953,8 @@
         this.presentation.setCurrentFrame(target);
         this.renderScan(progress,timeMs,this.scanRows[0]);return;
       }
-      if (index!==this.index+1 || reduced || !['singleRoll','translationPairRoll'].includes(plan.kind)) {
+      const reverse=this.settings.rollBlur && index===this.index-1;
+      if ((!reverse && index!==this.index+1) || reduced || !['singleRoll','translationPairRoll'].includes(plan.kind)) {
         this.cancelTransition();this.index=index;this.draw();
         this.presentation.setCurrentFrame(target);
         this.renderScan(progress,timeMs,this.scanRows[0]);return;
@@ -906,7 +963,9 @@
       const ticket=++this.generation;
       const duration=Math.min(plan.durationMs,300)/this.settings.animationSpeed;
       this.stage.style.setProperty('--fc-roll-ms',duration+'ms');
-      this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
+      const distance=this.pairMode?this.pitch*2:this.pitch;
+      const shifted='translate3d(0,-'+distance+'px,0)';
+      if(!reverse)this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
       // TBL's coordinator owns the transitionend listener, rAF and fallback.
       // A completed row becomes the current row without rebuilding its glyphs.
       this.presentation.beginTransition(plan,{
@@ -916,10 +975,20 @@
           // this before enabling the promotion transition.
           this.track.classList.add('fc-no-anim');
           this.track.style.transition='none';
-          this.track.style.transform='translate3d(0,0,0)';
+          this.track.style.transform=reverse?shifted:'translate3d(0,0,0)';
+          if(reverse){
+            // Prepend the preceding line above the clipped viewport. Keep the
+            // shared middle row in focus as the track returns downwards.
+            this.track.classList.add('fc-reverse');
+            this.index=index;this.draw();
+            this.renderScan(progress,timeMs,this.scanRows[0]);
+            this.rows[0].classList.add('fc-above');
+            if(this.pairMode)this.rows[1].classList.add('fc-above');
+            else this.rows[1].classList.add('fc-promoting');
+          }
           this.rows[0].classList.remove('fc-leaving','fc-pair-leaving');
           if(this.pairMode)this.rows[1].classList.remove('fc-pair-leaving');
-          else {
+          else if(!reverse){
             // TBL measures the next row at its smaller real font size, then
             // switches to primary metrics before animating only the scale.
             this.rows[1].style.fontSize='var(--fc-font-size)';
@@ -940,18 +1009,30 @@
           ctx.scheduleFallback(finish,duration+90);
           ctx.requestFrame(()=>{
             if(ctx.isCurrent() && ticket===this.generation){
+              if(reverse){
+                this.rows[0].classList.add('fc-focusing');
+                this.rows[2].classList.add('fc-pair-leaving');
+                if(this.pairMode){
+                  this.rows[1].classList.add('fc-focusing');
+                  this.rows[3].classList.add('fc-pair-leaving');
+                }else{
+                  this.rows[1].style.transform='scale(var(--fc-secondary-scale))';
+                }
+                this.track.style.transform='translate3d(0,0,0)';
+                return;
+              }
               // Start the exit fade with the upward roll. Applying the leaving
               // class in the no-animation setup frame made the old line vanish.
               this.rows[0].classList.add(this.pairMode?'fc-pair-leaving':'fc-leaving');
+              this.rows[2].classList.add('fc-focusing');
               if(this.pairMode){
                 this.rows[1].classList.add('fc-pair-leaving');
-                this.rows[2].classList.add('fc-focusing');
                 this.rows[3].classList.add('fc-focusing');
               }else{
                 this.rows[1].classList.add('fc-promoting');
                 this.rows[1].style.transform='';
               }
-              this.track.style.transform='translate3d(0,-'+(this.pairMode?this.pitch*2:this.pitch)+'px,0)';
+              this.track.style.transform=shifted;
             }
           });
         },
@@ -960,11 +1041,21 @@
           // Commit the completed TBL presentation frame *before* replaying the
           // latest queued update, or a fast consecutive line change can snap.
           this.presentation.setCurrentFrame(target);
-          this.promote(index,ticket);
+          if(reverse){
+            const pending=this.pending;
+            this.cancelTransition();
+            this.track.classList.add('fc-no-anim');
+            if(!this.pairMode)this.rows[1].classList.remove('fc-promoting');
+            this.fitRows();
+            void this.track.offsetHeight;
+            this.track.classList.remove('fc-no-anim');
+            this.renderScan(progress,this.lastPosition,this.scanRows[0]);
+            if(pending)this.update(pending.index,pending.progress,pending.timeMs,pending.chorusActive);
+          }else this.promote(index,ticket);
         }
       });
     }
-    destroy() { this.cancelTransition(); this.stage.replaceChildren(); }
+    destroy() { this.resize?.disconnect();this.cancelTransition(); this.stage.replaceChildren(); }
   }
 
   plugin.onConfig(() => {
@@ -1138,7 +1229,7 @@
       ['offsetMs','歌词时间偏移（ms）','range',-5000,5000,50],
       ['animationSpeed','动画速度倍率','range',.5,2,.1],
       ['enableWordScan','启用逐词或逐行高亮','checkbox'],
-      ['rollBlur','换行时新句逐渐清晰，旧句模糊淡出','checkbox'],
+      ['rollBlur','换行时上下边缘模糊，保留两行清晰歌词','checkbox'],
       ['__section','纯音乐频谱','仅在识别为纯音乐或手动强制时显示'],
       ['spectrumGap','纯音乐频谱柱间距（px）','range',0,14,1],
       ['spectrumBarWidth','纯音乐频谱单柱宽度（px）','range',1,12,1],
