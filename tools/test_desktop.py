@@ -101,6 +101,43 @@ async def run():
    assert await tab.evaluate("view.index===1 && savedNode===view.rows[0].firstChild && view.pitch===29 && !root.classList.contains('debug')")
    await tab.evaluate("receive({type:'timeline',payload:{positionMs:6600,playing:false}})")
    await tab.wait_for_function("view.index===2 && !view.busy")
+   assert await tab.evaluate("""()=>{
+     const work=(left,right)=>receive({type:'work',payload:{left,right,width:420,top:0,bottom:600}});
+     for(const align of ['left','right']){
+       work(0,0);
+       receive({type:'settings',payload:{align}});
+       const edge=()=>view.rows[0].querySelector('.fc-text-base').getBoundingClientRect()[align];
+       const initial=edge();
+       for(const distance of [32,75,110,150,195]){
+         work(align==='left'?distance:0,align==='right'?distance:0);
+         const bar=toolbar.getBoundingClientRect();
+         if(Math.abs(edge()-initial)>.1)throw Error('drag resisted '+align+' '+distance);
+         if(bar.left<(align==='left'?distance:0)-.2||bar.right>420-(align==='right'?distance:0)+.2)throw Error('toolbar overflow');
+       }
+     }
+     work(0,0);
+     return !view.settings.rollBlur;
+   }""")
+   if scale==1:
+    for pair in [False,True]:
+     await tab.evaluate("""pair=>{
+       receive({type:'settings',payload:{rollBlur:true,showTranslation:pair,animationSpeed:.5}});
+       receive({type:'timeline',payload:{positionMs:1000,playing:false}});
+       receive({type:'lyrics',payload:{trackKey:'focus'+pair,lines:sample.map(l=>({...l,translation:'translated'}))}});
+     }""",pair)
+     await tab.wait_for_function('view.index===0 && !view.busy')
+     await tab.evaluate("receive({type:'timeline',payload:{positionMs:3400,playing:false}})")
+     await tab.wait_for_function("view.rows[0].getAnimations().some(a=>a.animationName==='fc-focus-out')",timeout=2500)
+     assert await tab.evaluate("""pair=>{
+       const out=view.rows[0].getAnimations().find(a=>a.animationName==='fc-focus-out');
+       const incoming=view.rows[pair?2:1].getAnimations().find(a=>a.animationName==='fc-focus-in');
+       const radii=f=>f.effect.getKeyframes().map(k=>parseFloat(k.filter.slice(5)));
+       return radii(out)[0]===0 && radii(out).at(-1)>0 &&
+           radii(incoming)[0]>0 && radii(incoming).at(-1)===0 &&
+           (!pair || view.rows[3].getAnimations().some(a=>a.animationName==='fc-focus-in'));
+     }""",pair)
+     await tab.wait_for_function("view.index===1 && !view.busy")
+     assert await tab.evaluate("view.rows.every(r=>getComputedStyle(r).filter==='none')")
    for width in [240,300,740]:
     await tab.set_viewport_size({'width':width,'height':300})
     assert await tab.evaluate("""()=>{

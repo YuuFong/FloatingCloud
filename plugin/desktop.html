@@ -22,7 +22,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar [data-action="seekForward"] .normal-icon{position:relative;left:calc(-.125 * (var(--cell) + var(--icon-gap)))}
 #toolbar .fc-tools-left{width:calc(4 * var(--cell) + 3 * var(--icon-gap));justify-content:flex-end}
 #root.settings-open #toolbar button[data-action^="seek"]{width:var(--cell)}
-#toolbar button[data-action="close"] svg{width:calc(.82 * var(--icon-size));height:calc(.82 * var(--icon-size))}
+#toolbar button[data-action="close"] svg{width:var(--close-size);height:var(--close-size)}
 #root.below #toolbar{transform:translate(-50%,-9px)}
 #root.below.controls-open #toolbar,#root.below.forceBar #toolbar{transform:translate(-50%,0)}
 #toolbar button:hover,#toolbar button:focus-visible{background:transparent;color:#aaccff;filter:drop-shadow(0 1px 3px #000b)}
@@ -98,7 +98,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
     shadow: 3, lineGap: 12, align: 'center', width: 740,
     spectrumGap: 3, spectrumBarWidth: 3,
     spectrumMode: 'auto',
-    offsetMs: 0, animationSpeed: 1, showTranslation: false,
+    offsetMs: 0, animationSpeed: 1, rollBlur: false, showTranslation: false,
     enableWordScan: true,
     glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
@@ -164,6 +164,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
       align: ['left', 'center', 'right'].includes(v.align) ? v.align : 'center',
       width: clamp(number(v.width, 740), 300, 1200),
       offsetMs: clamp(number(v.offsetMs, 0), -5000, 5000),
+      rollBlur: v.rollBlur===true,
       animationSpeed: clamp(number(v.animationSpeed, 1), .5, 2),
       showTranslation: Boolean(v.showTranslation), // original + translation when provided
       enableWordScan: Boolean(v.enableWordScan),
@@ -1011,6 +1012,23 @@ const Core = window.FloatingCloudCore;
   .fc-line-secondary{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-next);opacity:.72;transform:none}
   .fc-line-secondary.fc-promoting{font-size:var(--fc-font-size);color:var(--fc-color);opacity:.98;transform:scale(1)}
   .fc-line-secondary.fc-incoming{opacity:0}
+  @keyframes fc-focus-in{
+    from{filter:blur(var(--fc-focus-radius))}
+    85%,to{filter:blur(0)}
+  }
+  .fc-translation-placeholder{--fc-exit-opacity:.55}
+  @keyframes fc-focus-out{
+    from{filter:blur(0);opacity:var(--fc-exit-opacity,.98)}
+    to{filter:blur(var(--fc-exit-radius));opacity:0}
+  }
+  @media (prefers-reduced-motion:no-preference){
+    .fc-roll-blur.fc-rolling .fc-line:is(.fc-promoting,.fc-focusing){
+      animation:fc-focus-in var(--fc-roll-ms) ease-out both
+    }
+    .fc-roll-blur.fc-rolling .fc-line:is(.fc-leaving,.fc-pair-leaving){
+      animation:fc-focus-out var(--fc-roll-ms) cubic-bezier(.12,.72,.24,1) both
+    }
+  }
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
   .fc-text-box{position:relative;display:block;max-width:100%;padding:32px;margin:-32px;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1113,10 +1131,11 @@ const Core = window.FloatingCloudCore;
     }
     applySettings(s) {
       const old=this.settings;
-      const glowKeys=['glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
+      const glowKeys=['rollBlur','glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
       const glowOnly=old && glowKeys.some(key=>old[key]!==s[key]) &&
         Object.keys(s).every(key=>glowKeys.includes(key)||old[key]===s[key]);
       this.settings = s;
+      this.stage.classList.toggle("fc-roll-blur",s.rollBlur);
       this.applyGlowSettings(s);
       if(glowOnly)return; // preserve live rows and an in-flight roll while editing glow
       this.pairMode = Boolean(s.showTranslation && this.lines.some(line=>String(line?.translation||'').trim()));
@@ -1130,6 +1149,8 @@ const Core = window.FloatingCloudCore;
       v.setProperty('--fc-font-size', s.fontSize + 'px');
       v.setProperty('--fc-secondary-scale',String((s.fontSize-layout.delta)/s.fontSize));
       v.setProperty('--fc-roll-ms',(300/s.animationSpeed)+'ms');
+      v.setProperty('--fc-focus-radius',Math.min(4,s.fontSize*.09)+'px');
+      v.setProperty('--fc-exit-radius',Math.min(6,s.fontSize*.16)+'px');
       v.setProperty('--fc-weight', String(s.fontWeight));
       // The lyric window is transparent: the WebView theme says nothing about
       // the desktop behind it. Keep the automatic foreground bright.
@@ -1186,7 +1207,7 @@ const Core = window.FloatingCloudCore;
       this.track.style.transition = 'none';
       this.track.style.transform = 'translate3d(0,0,0)';
       this.stage.classList.remove('fc-rolling');
-      this.rows.forEach(r=>{r.classList.remove('fc-leaving','fc-promoting','fc-pair-leaving');r.style.fontSize='';r.style.transform='';});
+      this.rows.forEach(r=>{r.classList.remove('fc-leaving','fc-promoting','fc-pair-leaving','fc-focusing');r.style.fontSize='';r.style.transform='';});
     }
     renderRow(rowIndex, lineIndex, translation=false) {
       const r=this.rows[rowIndex],line=this.lines[lineIndex];
@@ -1317,6 +1338,7 @@ const Core = window.FloatingCloudCore;
       this.busy=true;
       const ticket=++this.generation;
       const duration=Math.min(plan.durationMs,300)/this.settings.animationSpeed;
+      this.stage.style.setProperty('--fc-roll-ms',duration+'ms');
       this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
       // TBL's coordinator owns the transitionend listener, rAF and fallback.
       // A completed row becomes the current row without rebuilding its glyphs.
@@ -1354,8 +1376,14 @@ const Core = window.FloatingCloudCore;
               // Start the exit fade with the upward roll. Applying the leaving
               // class in the no-animation setup frame made the old line vanish.
               this.rows[0].classList.add(this.pairMode?'fc-pair-leaving':'fc-leaving');
-              if(this.pairMode)this.rows[1].classList.add('fc-pair-leaving');
-              if(!this.pairMode){this.rows[1].classList.add('fc-promoting');this.rows[1].style.transform='';}
+              if(this.pairMode){
+                this.rows[1].classList.add('fc-pair-leaving');
+                this.rows[2].classList.add('fc-focusing');
+                this.rows[3].classList.add('fc-focusing');
+              }else{
+                this.rows[1].classList.add('fc-promoting');
+                this.rows[1].style.transform='';
+              }
               this.track.style.transform='translate3d(0,-'+(this.pairMode?this.pitch*2:this.pitch)+'px,0)';
             }
           });
@@ -1429,6 +1457,7 @@ function syncShortcuts(){
  }
  document.getElementById('gear').setAttribute('aria-pressed',String(active));
 }
+const closeScale=.82;
 let work={left:0,right:0,top:0,bottom:100000};
 function applyLayout(){
  if(!innerWidth)return;
@@ -1437,15 +1466,20 @@ function applyLayout(){
  // Map CSS coordinates to the actual owner window in either DPI context.
  const d=work.width>0?work.width/innerWidth:(window.devicePixelRatio||1);
  const left=work.left/d,right=innerWidth-work.right/d,available=Math.max(1,right-left);
- const inset=Math.min(32,available*.12);
- const gap=Math.min(s.barGap,Math.max(0,(available-240)/9));
- const cell=Math.min(g.size,(available-2*inset-8*gap)/9);
- const icon=Math.min(s.iconSize,cell*.62+gap*.12);
- const span=9*cell+8*gap;
- // The toolbar stays put when the lyrics change alignment.
- const wanted=(innerWidth-span)/2+s.barX;
- const start=Math.max(left,Math.min(right-span,wanted));
- const center=start+span/2;
+ // Measure the alignment anchors before fitting the controls to the
+ // monitor. A clipped window must not move its lyrics against the drag.
+ const placeBar=(origin,width)=>{
+   const inset=Math.min(32,width*.12);
+   const gap=Math.min(s.barGap,Math.max(0,(width-240)/9));
+   const cell=Math.min(g.size,(width-2*inset-8*gap)/9);
+   const icon=Math.min(s.iconSize,cell*.62+gap*.12);
+   const span=9*cell+8*gap;
+   const wanted=(innerWidth-span)/2+s.barX;
+   const start=Math.max(origin,Math.min(origin+width-span,wanted));
+   return {gap,cell,icon,span,wanted,center:start+span/2};
+ };
+ const anchor=placeBar(0,innerWidth);
+ const {gap,cell,icon,span,wanted,center}=work.left||work.right?placeBar(left,available):anchor;
  const bottom=g.top+2*g.pitch;
  const lower=bottom+Math.max(0,g.top-g.bar-g.size);
  const below=(g.bar*d<work.top || (left>0&&wanted<left-.5) || (work.right>0&&wanted+span>right+.5)) && (lower+g.size)*d<=work.bottom;
@@ -1453,7 +1487,7 @@ function applyLayout(){
  root.classList.toggle('below',below);
  const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
  css('rows-top',g.top);css('bar-top',y);css('bar-center',center);css('bar-size',g.size);
- css('cell',cell);css('icon-size',icon);css('icon-gap',gap);
+ css('cell',cell);css('icon-size',icon);css('icon-gap',gap);css('close-size',icon*closeScale);
  root.style.setProperty('--fc-line-pitch',g.pitch+'px');
  for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
 
@@ -1464,9 +1498,10 @@ function applyLayout(){
  const bounds=stage.getBoundingClientRect();
  const play=document.getElementById('play-pause').getBoundingClientRect();
  const unlockX=play.left+play.width/2;
- const close=toolbar.querySelector('[data-action="close"] svg').getBoundingClientRect();
- const smallLeft=unlockX-3*(cell+gap)-icon/2;
- const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-close.right;
+ const step=anchor.cell+anchor.gap;
+ const smallLeft=anchor.center-3*step-anchor.icon/2;
+ const closeRight=anchor.center+4*step+anchor.icon*closeScale/2;
+ const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-closeRight;
  const pad=Math.max(0,Math.min(bounds.width-48,edge));
  stage.style.setProperty('--fc-left',(s.align==='left'?pad:Math.min(32,bounds.width*.1))+'px');
  stage.style.setProperty('--fc-right',(s.align==='right'?pad:Math.min(32,bounds.width*.1))+'px');

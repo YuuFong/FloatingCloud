@@ -30,7 +30,7 @@
     shadow: 3, lineGap: 12, align: 'center', width: 740,
     spectrumGap: 3, spectrumBarWidth: 3,
     spectrumMode: 'auto',
-    offsetMs: 0, animationSpeed: 1, showTranslation: false,
+    offsetMs: 0, animationSpeed: 1, rollBlur: false, showTranslation: false,
     enableWordScan: true,
     glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
@@ -96,6 +96,7 @@
       align: ['left', 'center', 'right'].includes(v.align) ? v.align : 'center',
       width: clamp(number(v.width, 740), 300, 1200),
       offsetMs: clamp(number(v.offsetMs, 0), -5000, 5000),
+      rollBlur: v.rollBlur===true,
       animationSpeed: clamp(number(v.animationSpeed, 1), .5, 2),
       showTranslation: Boolean(v.showTranslation), // original + translation when provided
       enableWordScan: Boolean(v.enableWordScan),

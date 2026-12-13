@@ -34,7 +34,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar [data-action="seekForward"] .normal-icon{position:relative;left:calc(-.125 * (var(--cell) + var(--icon-gap)))}
 #toolbar .fc-tools-left{width:calc(4 * var(--cell) + 3 * var(--icon-gap));justify-content:flex-end}
 #root.settings-open #toolbar button[data-action^="seek"]{width:var(--cell)}
-#toolbar button[data-action="close"] svg{width:calc(.82 * var(--icon-size));height:calc(.82 * var(--icon-size))}
+#toolbar button[data-action="close"] svg{width:var(--close-size);height:var(--close-size)}
 #root.below #toolbar{transform:translate(-50%,-9px)}
 #root.below.controls-open #toolbar,#root.below.forceBar #toolbar{transform:translate(-50%,0)}
 #toolbar button:hover,#toolbar button:focus-visible{background:transparent;color:#aaccff;filter:drop-shadow(0 1px 3px #000b)}
@@ -141,6 +141,7 @@ function syncShortcuts(){
  }
  document.getElementById('gear').setAttribute('aria-pressed',String(active));
 }
+const closeScale=.82;
 let work={left:0,right:0,top:0,bottom:100000};
 function applyLayout(){
  if(!innerWidth)return;
@@ -149,15 +150,20 @@ function applyLayout(){
  // Map CSS coordinates to the actual owner window in either DPI context.
  const d=work.width>0?work.width/innerWidth:(window.devicePixelRatio||1);
  const left=work.left/d,right=innerWidth-work.right/d,available=Math.max(1,right-left);
- const inset=Math.min(32,available*.12);
- const gap=Math.min(s.barGap,Math.max(0,(available-240)/9));
- const cell=Math.min(g.size,(available-2*inset-8*gap)/9);
- const icon=Math.min(s.iconSize,cell*.62+gap*.12);
- const span=9*cell+8*gap;
- // The toolbar stays put when the lyrics change alignment.
- const wanted=(innerWidth-span)/2+s.barX;
- const start=Math.max(left,Math.min(right-span,wanted));
- const center=start+span/2;
+ // Measure the alignment anchors before fitting the controls to the
+ // monitor. A clipped window must not move its lyrics against the drag.
+ const placeBar=(origin,width)=>{
+   const inset=Math.min(32,width*.12);
+   const gap=Math.min(s.barGap,Math.max(0,(width-240)/9));
+   const cell=Math.min(g.size,(width-2*inset-8*gap)/9);
+   const icon=Math.min(s.iconSize,cell*.62+gap*.12);
+   const span=9*cell+8*gap;
+   const wanted=(innerWidth-span)/2+s.barX;
+   const start=Math.max(origin,Math.min(origin+width-span,wanted));
+   return {gap,cell,icon,span,wanted,center:start+span/2};
+ };
+ const anchor=placeBar(0,innerWidth);
+ const {gap,cell,icon,span,wanted,center}=work.left||work.right?placeBar(left,available):anchor;
  const bottom=g.top+2*g.pitch;
  const lower=bottom+Math.max(0,g.top-g.bar-g.size);
  const below=(g.bar*d<work.top || (left>0&&wanted<left-.5) || (work.right>0&&wanted+span>right+.5)) && (lower+g.size)*d<=work.bottom;
@@ -165,7 +171,7 @@ function applyLayout(){
  root.classList.toggle('below',below);
  const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
  css('rows-top',g.top);css('bar-top',y);css('bar-center',center);css('bar-size',g.size);
- css('cell',cell);css('icon-size',icon);css('icon-gap',gap);
+ css('cell',cell);css('icon-size',icon);css('icon-gap',gap);css('close-size',icon*closeScale);
  root.style.setProperty('--fc-line-pitch',g.pitch+'px');
  for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
 
@@ -176,9 +182,10 @@ function applyLayout(){
  const bounds=stage.getBoundingClientRect();
  const play=document.getElementById('play-pause').getBoundingClientRect();
  const unlockX=play.left+play.width/2;
- const close=toolbar.querySelector('[data-action="close"] svg').getBoundingClientRect();
- const smallLeft=unlockX-3*(cell+gap)-icon/2;
- const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-close.right;
+ const step=anchor.cell+anchor.gap;
+ const smallLeft=anchor.center-3*step-anchor.icon/2;
+ const closeRight=anchor.center+4*step+anchor.icon*closeScale/2;
+ const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-closeRight;
  const pad=Math.max(0,Math.min(bounds.width-48,edge));
  stage.style.setProperty('--fc-left',(s.align==='left'?pad:Math.min(32,bounds.width*.1))+'px');
  stage.style.setProperty('--fc-right',(s.align==='right'?pad:Math.min(32,bounds.width*.1))+'px');

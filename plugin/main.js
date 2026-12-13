@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.3-beta';
+  const VERSION = '0.5.4-beta';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -579,6 +579,23 @@
   .fc-line-secondary{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-next);opacity:.72;transform:none}
   .fc-line-secondary.fc-promoting{font-size:var(--fc-font-size);color:var(--fc-color);opacity:.98;transform:scale(1)}
   .fc-line-secondary.fc-incoming{opacity:0}
+  @keyframes fc-focus-in{
+    from{filter:blur(var(--fc-focus-radius))}
+    85%,to{filter:blur(0)}
+  }
+  .fc-translation-placeholder{--fc-exit-opacity:.55}
+  @keyframes fc-focus-out{
+    from{filter:blur(0);opacity:var(--fc-exit-opacity,.98)}
+    to{filter:blur(var(--fc-exit-radius));opacity:0}
+  }
+  @media (prefers-reduced-motion:no-preference){
+    .fc-roll-blur.fc-rolling .fc-line:is(.fc-promoting,.fc-focusing){
+      animation:fc-focus-in var(--fc-roll-ms) ease-out both
+    }
+    .fc-roll-blur.fc-rolling .fc-line:is(.fc-leaving,.fc-pair-leaving){
+      animation:fc-focus-out var(--fc-roll-ms) cubic-bezier(.12,.72,.24,1) both
+    }
+  }
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
   .fc-text-box{position:relative;display:block;max-width:100%;padding:32px;margin:-32px;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -681,10 +698,11 @@
     }
     applySettings(s) {
       const old=this.settings;
-      const glowKeys=['glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
+      const glowKeys=['rollBlur','glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
       const glowOnly=old && glowKeys.some(key=>old[key]!==s[key]) &&
         Object.keys(s).every(key=>glowKeys.includes(key)||old[key]===s[key]);
       this.settings = s;
+      this.stage.classList.toggle("fc-roll-blur",s.rollBlur);
       this.applyGlowSettings(s);
       if(glowOnly)return; // preserve live rows and an in-flight roll while editing glow
       this.pairMode = Boolean(s.showTranslation && this.lines.some(line=>String(line?.translation||'').trim()));
@@ -698,6 +716,8 @@
       v.setProperty('--fc-font-size', s.fontSize + 'px');
       v.setProperty('--fc-secondary-scale',String((s.fontSize-layout.delta)/s.fontSize));
       v.setProperty('--fc-roll-ms',(300/s.animationSpeed)+'ms');
+      v.setProperty('--fc-focus-radius',Math.min(4,s.fontSize*.09)+'px');
+      v.setProperty('--fc-exit-radius',Math.min(6,s.fontSize*.16)+'px');
       v.setProperty('--fc-weight', String(s.fontWeight));
       // The lyric window is transparent: the WebView theme says nothing about
       // the desktop behind it. Keep the automatic foreground bright.
@@ -754,7 +774,7 @@
       this.track.style.transition = 'none';
       this.track.style.transform = 'translate3d(0,0,0)';
       this.stage.classList.remove('fc-rolling');
-      this.rows.forEach(r=>{r.classList.remove('fc-leaving','fc-promoting','fc-pair-leaving');r.style.fontSize='';r.style.transform='';});
+      this.rows.forEach(r=>{r.classList.remove('fc-leaving','fc-promoting','fc-pair-leaving','fc-focusing');r.style.fontSize='';r.style.transform='';});
     }
     renderRow(rowIndex, lineIndex, translation=false) {
       const r=this.rows[rowIndex],line=this.lines[lineIndex];
@@ -885,6 +905,7 @@
       this.busy=true;
       const ticket=++this.generation;
       const duration=Math.min(plan.durationMs,300)/this.settings.animationSpeed;
+      this.stage.style.setProperty('--fc-roll-ms',duration+'ms');
       this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
       // TBL's coordinator owns the transitionend listener, rAF and fallback.
       // A completed row becomes the current row without rebuilding its glyphs.
@@ -922,8 +943,14 @@
               // Start the exit fade with the upward roll. Applying the leaving
               // class in the no-animation setup frame made the old line vanish.
               this.rows[0].classList.add(this.pairMode?'fc-pair-leaving':'fc-leaving');
-              if(this.pairMode)this.rows[1].classList.add('fc-pair-leaving');
-              if(!this.pairMode){this.rows[1].classList.add('fc-promoting');this.rows[1].style.transform='';}
+              if(this.pairMode){
+                this.rows[1].classList.add('fc-pair-leaving');
+                this.rows[2].classList.add('fc-focusing');
+                this.rows[3].classList.add('fc-focusing');
+              }else{
+                this.rows[1].classList.add('fc-promoting');
+                this.rows[1].style.transform='';
+              }
               this.track.style.transform='translate3d(0,-'+(this.pairMode?this.pitch*2:this.pitch)+'px,0)';
             }
           });
@@ -1111,6 +1138,7 @@
       ['offsetMs','歌词时间偏移（ms）','range',-5000,5000,50],
       ['animationSpeed','动画速度倍率','range',.5,2,.1],
       ['enableWordScan','启用逐词或逐行高亮','checkbox'],
+      ['rollBlur','换行时新句逐渐清晰，旧句模糊淡出','checkbox'],
       ['__section','纯音乐频谱','仅在识别为纯音乐或手动强制时显示'],
       ['spectrumGap','纯音乐频谱柱间距（px）','range',0,14,1],
       ['spectrumBarWidth','纯音乐频谱单柱宽度（px）','range',1,12,1],
