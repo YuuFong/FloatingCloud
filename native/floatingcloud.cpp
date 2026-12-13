@@ -537,7 +537,20 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             lyricPointerDown=false;return 0;
         case WM_MOUSELEAVE:
             forwardMouse(msg,wp,lp);return 0;
-        case WM_MOVE:case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:
+        case WM_MOVE:{
+            // Owned popups use screen coordinates. A pure translation need
+            // not trigger a new WebView layout or change any bar metrics.
+            RECT owner{},popup{};
+            if(unlockButton && IsWindowVisible(unlockButton) &&
+               GetWindowRect(h,&owner) && GetWindowRect(unlockButton,&popup)){
+                SetWindowPos(unlockButton,nullptr,
+                    owner.left+barCenter-(popup.right-popup.left)/2,
+                    owner.top+barTop+barSize/2-(popup.bottom-popup.top)/2,
+                    0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
+            }
+            publishWorkArea(h);break;
+        }
+        case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:
             publishWorkArea(h);break;
         case WM_SIZE:sizeController();publishWorkArea(h);return 0;
         case kSpectrumSwitch: {
