@@ -41,8 +41,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #mini-settings{position:absolute;left:50%;top:var(--bar-top);transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
 #mini-settings.open{display:flex;align-items:center;gap:8px}
 #mini-settings button{background:transparent;color:white;border:0;border-radius:0;padding:3px 8px;cursor:pointer}
-/* The original + translation/next rows sit at 92..(92+2*pitch).
-   Spectrum axis = midpoint between row centers, nudged 9px upward. */
+/* Center the spectrum between the two lyric rows. */
 #spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
  left:0;right:0;height:100px;transform:translateY(calc(-50% + var(--fc-line-pitch,53px)));display:flex;visibility:hidden;
  align-items:center;justify-content:center;gap:var(--fc-spectrum-gap,3px);
@@ -64,7 +63,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 @media(prefers-reduced-motion:reduce){#spectrum span,#root.spectrum-entering.spectrum-entry-active #stage,#root.spectrum-entering.spectrum-entry-active #spectrum,#root.spectrum-exiting.spectrum-exit-active #stage,#root.spectrum-exiting.spectrum-exit-active #spectrum{transition:none}}
 #root #toolbar,#root #mini-settings{left:var(--bar-center)}
 #root #toolbar,#root #toolbar .fc-tools-left,#root #toolbar .fc-tools-right{gap:var(--icon-gap)}
-#root #toolbar button{font-size:var(--icon-size);height:var(--bar-size);padding:0 4px}
+#root #toolbar button{font-size:var(--icon-size);height:var(--bar-size);padding:0 min(4px,1vw)}
 #root.forceBar #toolbar{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #root.simulate #stage{visibility:visible;opacity:1;transform:none}
 #root.simulate #spectrum{display:none}
@@ -92,11 +91,13 @@ function postAction(action){ try{window.chrome?.webview?.postMessage(action)}cat
 const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
 function applyLayout(){
  const s=settings,g=Core.geometry(s),d=window.devicePixelRatio||1;
- const x=Math.max(0,Math.min(innerWidth/2-12,205));
+ const icon=Math.min(s.iconSize,innerWidth/23);
+ const gap=Math.min(s.barGap,Math.max(0,(innerWidth-285)/9));
+ const x=Math.max(0,Math.min(innerWidth/2,Math.ceil(icon*6.6+36+gap*4)));
  const center=innerWidth/2+Math.max(x-innerWidth/2,Math.min(innerWidth/2-x,s.barX));
  const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
  css('rows-top',g.top);css('bar-top',g.bar);css('bar-center',center);css('bar-size',g.size);
- css('icon-size',Math.min(s.iconSize,innerWidth/23));css('icon-gap',Math.min(s.barGap,Math.max(0,(innerWidth-285)/9)));
+ css('icon-size',icon);css('icon-gap',gap);
  root.style.setProperty('--fc-line-pitch',g.pitch+'px');
  for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
 
@@ -255,7 +256,8 @@ function receive(message){
       pureMusic=Boolean(p.pureMusic)&&!searching;
       const unchanged=p.revision!==undefined&&view.revision===p.revision;
       view.revision=p.revision;
-      if(sameTrack && unchanged && !settings.simulate && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
+      if(sameTrack && unchanged && !(settings.debug&&settings.simulate) && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
+      if(settings.debug&&settings.simulate&&sameTrack)break;
       if(sameTrack && spectrumPhase==='lyrics' && !swapTimer && lines.length){
         if(view.busy){view.deferredLines=lines;break;}
         view.setLines(lines,true);

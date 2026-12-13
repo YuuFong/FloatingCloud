@@ -1,4 +1,4 @@
-import asyncio,json
+import asyncio,json,os
 from pathlib import Path
 from playwright.async_api import async_playwright
 p=Path(__file__).resolve().parents[1]/'plugin'
@@ -11,7 +11,7 @@ window.InfLinkApi={getCurrentSong:()=>({ncmId:123,songName:'测试歌曲',author
 '''
 async def run():
  async with async_playwright() as b:
-  browser=await b.chromium.launch(executable_path=__import__('os').environ.get('FC_BROWSER','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+  browser=await b.chromium.launch(executable_path=os.environ.get('FC_BROWSER','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
   page=await browser.new_page(viewport={'width':1100,'height':800})
   errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
   escaped=lambda text: text.replace('</script','<\\/script')

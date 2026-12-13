@@ -86,9 +86,9 @@ LRESULT CALLBACK observeClick(int code,WPARAM wp,LPARAM lp){
     return CallNextHookEx(nullptr,code,wp,lp);
 }
 void observeLock(){
-    if((locked||mockLock)&&!clickHook)
+    if(visible&&(locked||mockLock)&&!clickHook)
         clickHook=SetWindowsHookExW(WH_MOUSE_LL,observeClick,module,0);
-    if(!(locked||mockLock)&&clickHook){UnhookWindowsHookEx(clickHook);clickHook=nullptr;}
+    if((!visible||!(locked||mockLock))&&clickHook){UnhookWindowsHookEx(clickHook);clickHook=nullptr;}
 }
 int height = 206; // dynamically adjusted from two-row metrics
 std::string latestSettings = "{}";
@@ -514,7 +514,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             if(payload) {latestSettings=*payload;sendToWeb("settings",latestSettings);}return 0;
         }
         case kVisible:
-            visible=wp!=0;
+            visible=wp!=0;observeLock();
             // Visibility is NEVER a layout operation. A post-show position
             // restore can race with a user drag or width adjustment.
             if(visible&&webReady) ShowWindow(h,SW_SHOWNOACTIVATE);
@@ -652,8 +652,9 @@ void stopHost() {
 bool postValue(UINT type,const char* raw) {
     HWND h=hwnd.load();
     if(!h||!raw) return false;
-    size_t n=strnlen_s(raw,131073);
-    if(n==0||n>131072) return false;
+    const size_t limit=type==kLyrics?512*1024:131072;
+    size_t n=strnlen_s(raw,limit+1);
+    if(n==0||n>limit) return false;
     auto payload=std::make_unique<std::string>(raw,n);
     if(!PostMessageW(h,type,0,reinterpret_cast<LPARAM>(payload.get()))) return false;
     payload.release();return true;
@@ -764,6 +765,10 @@ static const char* lyricsLookup(void** a){
     fc_lyrics::request(static_cast<const char*>(a[0]));
     return "started";
 }
+static const char* lyricsCancel(void**){
+    fc_lyrics::cancel();
+    return "ok";
+}
 static const char* lyricsPoll(void**){
     static thread_local std::string output;
     output=fc_lyrics::poll();
@@ -804,6 +809,7 @@ extern "C" __declspec(dllexport) int BetterNCMPluginMain(const PluginAPI* api){
     api->addNativeAPI(stringArg,1,"floatingcloud.spectrumEnabled",spectrumEnabled);
     api->addNativeAPI(nullptr,0,"floatingcloud.spectrumStatus",spectrumStatus);
     api->addNativeAPI(stringArg,1,"floatingcloud.lyricsLookup",lyricsLookup);
+    api->addNativeAPI(nullptr,0,"floatingcloud.lyricsCancel",lyricsCancel);
     api->addNativeAPI(nullptr,0,"floatingcloud.lyricsPoll",lyricsPoll);
     api->addNativeAPI(nullptr,0,"floatingcloud.poll",poll);
     api->addNativeAPI(nullptr,0,"floatingcloud.shutdown",shutdown);

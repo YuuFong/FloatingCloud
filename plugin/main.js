@@ -119,6 +119,10 @@
       const id = Number(song?.ncmId ?? song?.id);
       const key = id > 0 ? `ncm:${id}:${String(song?.trackId || '')}` : `local:${String(song?.trackId || '')}:${String(song?.songName || song?.name || '')}:${String(song?.authorName || song?.artist || '')}`;
       if (key === this.trackKey) return;
+      // A cache hit or an offline change may not enqueue a replacement.
+      if(diag.nativeLyrics && (this.busy || this.chorusBusy)){
+        try{window.betterncm_native?.native_plugin?.call('floatingcloud.lyricsCancel',[]);}catch{}
+      }
       const generation = ++this.generation;
       this.trackKey = key; this.title = String(song?.songName ?? song?.name ?? '');
       this.artist = String(song?.authorName ?? song?.artistName ?? song?.artist ?? '');
@@ -492,7 +496,7 @@
   .fc-track{position:absolute;top:32px;left:0;width:100%;transform:translate3d(0,0,0);will-change:transform}
   .fc-track.fc-no-anim,.fc-track.fc-no-anim .fc-line{transition:none!important;animation:none!important}
   /* Keep glyphs flat; a shadow on the row is inherited by every scan layer. */
-  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:var(--fc-justify);text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:var(--fc-align) center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
+  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:var(--fc-justify);text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:var(--fc-origin) center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
   /* TBL original layer hierarchy: 90% primary × .98, 70% translated ×1,
      60% next × .72. No additional row opacity for translations. */
   .fc-line-primary{color:var(--fc-color);opacity:.98;transform:scale(1)}
@@ -505,19 +509,20 @@
   .fc-line-secondary.fc-incoming{opacity:0}
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
-  .fc-text-box{position:relative;display:block;max-width:calc(100% - 64px);padding:32px;margin:-32px 0;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fc-text-box{position:relative;display:block;max-width:100%;padding:32px;margin:-32px;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
   .fc-text-base{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}
-  .fc-halo{position:absolute;inset:32px;white-space:pre;color:transparent;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,text-shadow var(--fc-fade) ease}
-  .fc-near{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-glow-alpha))}
-  .fc-far{text-shadow:0 0 var(--fc-glow-wide) rgba(var(--fc-glow-rgb),var(--fc-glow-far-alpha))}
-  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-halo{opacity:1}
+  .fc-halo{position:absolute;inset:32px;white-space:pre;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,filter var(--fc-fade) ease}
   .fc-text-highlight,.fc-text-feather{overflow:hidden;text-overflow:ellipsis}
   .fc-text-box{isolation:isolate}
-  .fc-halo{z-index:-1}
+  /* Ellipsize the halo source before diffusing it outside the text box. */
+  .fc-halo{z-index:-1;overflow:hidden;text-overflow:ellipsis;color:rgb(var(--fc-glow-rgb));text-shadow:none}
+  .fc-near{filter:blur(calc(var(--fc-glow-blur) * .5))}
+  .fc-far{filter:blur(calc(var(--fc-glow-wide) * .5))}
+  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-near{opacity:var(--fc-glow-alpha)}
+  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
   .fc-line{box-sizing:border-box;padding:0 32px}
-  .fc-line .fc-text-box{max-width:100%;margin:-32px}
   .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
@@ -610,6 +615,7 @@
       v.setProperty('--fc-highlight', palette.scan);
       // Legacy stroke/shadow settings remain in config for compatibility.
       v.setProperty('--fc-align', s.align);
+      v.setProperty('--fc-origin',({left:'32px',center:'50%',right:'calc(100% - 32px)'})[s.align]);
       v.fontFamily = s.font;
       v.height = (this.pitch * 2 + 32) + 'px'; // top glow gutter; row 3 stays clipped
       v.maxWidth = s.width + 'px';
@@ -633,7 +639,7 @@
       v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
       v.setProperty('--fc-glow-alpha',String(alpha*s.glowAlpha/68));
       v.setProperty('--fc-glow-far-alpha',String(alpha*s.glowOuter/68));
-      if(!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0)
+      if(!(s.debug&&s.forceGlow) && (!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0))
         this.setGlow(false);
     }
     setLines(lines, upgrading=false) {
@@ -1016,8 +1022,8 @@
       ...Core.layoutControls.map(([k,label,,min,max])=>[k,label,'range',min,max,1]),
       ['backdrop','调试背景','select',['none','light','dark','gray','mixed']]);
     const debugGrid=el('div','fc-form-grid');
-    advanced.append(el('h3','','布局调试器'),debugGrid);
-    const keys=[...Object.keys(Core.debugFlags),...Core.layoutControls.map(x=>x[0]),'backdrop','fontSize','lineGap','width','align','chorusGlowStyle'];
+    advanced.append(el('h3','','布局调试器'),el('p','fc-mini','打开桌面浮窗后实时调节。字号、行距和宽度沿用上方常规设置。关闭调试模式会隐藏辅助标记并停止模拟，保留布局参数。'),debugGrid);
+    const keys=[...Object.keys(Core.debugFlags),...Core.layoutControls.map(x=>x[0]),'backdrop','fontSize','lineGap','width','align','chorusGlowStyle','chorusGlowIntensity','chorusGlowEnabled'];
     const json=el('textarea','');json.placeholder='布局 JSON';advanced.append(json);
     const report=el('span','fc-mini');
     for(const action of ['导出','复制 JSON','导入','恢复默认']){
@@ -1127,7 +1133,7 @@
     panel.append(advanced);
     const rolling = new RollingView(stage); rolling.applySettings(settings);
     let useDemo = true, raf = 0, lastTrackKey = null, lastLines = null;
-    const sub = () => rolling.applySettings(settings); subscribers.add(sub);
+    const sub = () => {if(rolling.settings!==settings)rolling.applySettings(settings);}; subscribers.add(sub);
     demoButton.addEventListener('click', () => {
       useDemo = !useDemo;
       demoButton.textContent = useDemo ? '当前歌曲预览' : '切换回演示歌词';
@@ -1135,7 +1141,7 @@
     });
     refreshButton.addEventListener('click', () => live?.refresh());
     resetButton.addEventListener('click', () => {
-      setSettings(Core.DEFAULTS);
+      setSettings(Core.normalizeSettings({}));
       for (const sync of inputs.values()) sync();
     });
     const demoOrigin = performance.now();

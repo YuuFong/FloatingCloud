@@ -108,3 +108,34 @@ test('diagnostic modes isolate event and window startup without changing saved p
     }
   }
 });
+
+test('rapid changes discard obsolete results and only cache a final upgrade',async()=>{
+  const Core=require('../plugin/core.js');
+  const code=fs.readFileSync(path.join(__dirname,'../plugin/main.js'),'utf8');
+  const queue=[],requests=[],events=[];
+  let cancelled=0;
+  const api={call(name,args){
+    if(name.endsWith('Cancel')){cancelled++;return;}
+    if(name.endsWith('Lookup')){requests.push(JSON.parse(args[0]));return 'started';}
+    if(name.endsWith('Poll'))return queue.shift();
+  }};
+  const ctx={Core,window:{betterncm_native:{native_plugin:api}},NcmPath:null,
+    settings:Core.normalizeSettings({}),diag:{nativeLyrics:true,lyricRequests:true},
+    notify:()=>events.push(ctx.live.lines[0]?.text),AbortController,performance,setTimeout,clearTimeout};
+  vm.runInNewContext(code.slice(code.indexOf('  class LiveLyrics'),code.indexOf('  class DesktopBridge'))+
+    ';this.live=new LiveLyrics()',ctx);
+  const track=id=>({songName:'song',ncmId:id,duration:20000});
+  const reply=(id,text,provisional=false)=>JSON.stringify({trackKey:'ncm:'+id+':',lines:[{time:0,text}],
+    kind:provisional?'lrc':'timed',provider:provisional?'Netease':'QQMusic',provisional});
+  queue.push(reply(1,'stale'),reply(3,'initial',true),reply(3,'upgrade'));
+  await Promise.all([1,2,3].map(id=>ctx.live.setTrack(track(id))));
+  assert.deepEqual(events.filter(Boolean),['initial','upgrade']);
+  assert.equal(cancelled,2);
+  assert.equal(ctx.live.cache.size,1);
+  const pending=ctx.live.setTrack(track(4));
+  await ctx.live.setTrack(track(3));
+  await pending;
+  assert.equal(ctx.live.lines[0].text,'upgrade');
+  assert.equal(requests.length,4);
+  assert.equal(cancelled,3);
+});

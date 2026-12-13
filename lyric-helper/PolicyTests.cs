@@ -16,7 +16,7 @@ static partial class Program
         }
         public Task<RawLyricPayload?> FetchAsync(SourceTrackCandidate candidate,CancellationToken token=default)
             =>Task.FromResult(body==null?null:new RawLyricPayload(id,"123",
-                body.StartsWith("[0,")?LyricPayloadFormat.Yrc:LyricPayloadFormat.Lrc,
+                body.StartsWith("[0,")?(id==KnownLyricProviders.QQMusic?LyricPayloadFormat.Qrc:LyricPayloadFormat.Yrc):LyricPayloadFormat.Lrc,
                 body,null,false,false,new Dictionary<string,string>()));
     }
 
@@ -29,7 +29,8 @@ static partial class Program
             const string word="[0,3000](0,1400,0)First(1400,1600,0) line\n[3000,3000](3000,3000,0)Second";
             const string lrc="[00:00.000]First line\n[00:03.000]Second";
             var n=new Fixture(KnownLyricProviders.Netease,word);
-            var qq=new Fixture(KnownLyricProviders.QQMusic,word);
+            const string qrc="[0,3000]First(0,1400) line(1400,1600)\n[3000,3000]Second(3000,3000)";
+            var qq=new Fixture(KnownLyricProviders.QQMusic,qrc);
             async Task Check(string kind,Request request,params Fixture[] sources){
                 var result=await LookupOnline(request,CancellationToken.None,sources);
                 if(result?.kind!=kind)throw new Exception($"Expected {kind}, got {result}");
@@ -42,7 +43,7 @@ static partial class Program
             await Check("timed",q,n,qq);
             if(!File.ReadAllText(partialPath).Contains("\"provisional\":true"))throw new Exception("missing partial");
             await Check("lrc",q,n,new Fixture(KnownLyricProviders.QQMusic,lrc));
-            await Check("lrc",q,n,new Fixture(KnownLyricProviders.QQMusic,word," (Live)"));
+            await Check("lrc",q,n,new Fixture(KnownLyricProviders.QQMusic,qrc," (Live)"));
             Console.WriteLine("Policy fixtures passed");
             return 0;
         }finally{Directory.Delete(cacheRoot,true);}

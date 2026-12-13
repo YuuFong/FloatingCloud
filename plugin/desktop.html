@@ -29,8 +29,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #mini-settings{position:absolute;left:50%;top:var(--bar-top);transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
 #mini-settings.open{display:flex;align-items:center;gap:8px}
 #mini-settings button{background:transparent;color:white;border:0;border-radius:0;padding:3px 8px;cursor:pointer}
-/* The original + translation/next rows sit at 92..(92+2*pitch).
-   Spectrum axis = midpoint between row centers, nudged 9px upward. */
+/* Center the spectrum between the two lyric rows. */
 #spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
  left:0;right:0;height:100px;transform:translateY(calc(-50% + var(--fc-line-pitch,53px)));display:flex;visibility:hidden;
  align-items:center;justify-content:center;gap:var(--fc-spectrum-gap,3px);
@@ -52,7 +51,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 @media(prefers-reduced-motion:reduce){#spectrum span,#root.spectrum-entering.spectrum-entry-active #stage,#root.spectrum-entering.spectrum-entry-active #spectrum,#root.spectrum-exiting.spectrum-exit-active #stage,#root.spectrum-exiting.spectrum-exit-active #spectrum{transition:none}}
 #root #toolbar,#root #mini-settings{left:var(--bar-center)}
 #root #toolbar,#root #toolbar .fc-tools-left,#root #toolbar .fc-tools-right{gap:var(--icon-gap)}
-#root #toolbar button{font-size:var(--icon-size);height:var(--bar-size);padding:0 4px}
+#root #toolbar button{font-size:var(--icon-size);height:var(--bar-size);padding:0 min(4px,1vw)}
 #root.forceBar #toolbar{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #root.simulate #stage{visibility:visible;opacity:1;transform:none}
 #root.simulate #spectrum{display:none}
@@ -993,7 +992,7 @@ const Core = window.FloatingCloudCore;
   .fc-track{position:absolute;top:32px;left:0;width:100%;transform:translate3d(0,0,0);will-change:transform}
   .fc-track.fc-no-anim,.fc-track.fc-no-anim .fc-line{transition:none!important;animation:none!important}
   /* Keep glyphs flat; a shadow on the row is inherited by every scan layer. */
-  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:var(--fc-justify);text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:var(--fc-align) center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
+  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:var(--fc-justify);text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:var(--fc-origin) center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
   /* TBL original layer hierarchy: 90% primary × .98, 70% translated ×1,
      60% next × .72. No additional row opacity for translations. */
   .fc-line-primary{color:var(--fc-color);opacity:.98;transform:scale(1)}
@@ -1006,19 +1005,20 @@ const Core = window.FloatingCloudCore;
   .fc-line-secondary.fc-incoming{opacity:0}
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
-  .fc-text-box{position:relative;display:block;max-width:calc(100% - 64px);padding:32px;margin:-32px 0;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fc-text-box{position:relative;display:block;max-width:100%;padding:32px;margin:-32px;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
   .fc-text-base{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}
-  .fc-halo{position:absolute;inset:32px;white-space:pre;color:transparent;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,text-shadow var(--fc-fade) ease}
-  .fc-near{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-glow-alpha))}
-  .fc-far{text-shadow:0 0 var(--fc-glow-wide) rgba(var(--fc-glow-rgb),var(--fc-glow-far-alpha))}
-  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-halo{opacity:1}
+  .fc-halo{position:absolute;inset:32px;white-space:pre;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,filter var(--fc-fade) ease}
   .fc-text-highlight,.fc-text-feather{overflow:hidden;text-overflow:ellipsis}
   .fc-text-box{isolation:isolate}
-  .fc-halo{z-index:-1}
+  /* Ellipsize the halo source before diffusing it outside the text box. */
+  .fc-halo{z-index:-1;overflow:hidden;text-overflow:ellipsis;color:rgb(var(--fc-glow-rgb));text-shadow:none}
+  .fc-near{filter:blur(calc(var(--fc-glow-blur) * .5))}
+  .fc-far{filter:blur(calc(var(--fc-glow-wide) * .5))}
+  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-near{opacity:var(--fc-glow-alpha)}
+  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
   .fc-line{box-sizing:border-box;padding:0 32px}
-  .fc-line .fc-text-box{max-width:100%;margin:-32px}
   .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
@@ -1111,6 +1111,7 @@ const Core = window.FloatingCloudCore;
       v.setProperty('--fc-highlight', palette.scan);
       // Legacy stroke/shadow settings remain in config for compatibility.
       v.setProperty('--fc-align', s.align);
+      v.setProperty('--fc-origin',({left:'32px',center:'50%',right:'calc(100% - 32px)'})[s.align]);
       v.fontFamily = s.font;
       v.height = (this.pitch * 2 + 32) + 'px'; // top glow gutter; row 3 stays clipped
       v.maxWidth = s.width + 'px';
@@ -1134,7 +1135,7 @@ const Core = window.FloatingCloudCore;
       v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
       v.setProperty('--fc-glow-alpha',String(alpha*s.glowAlpha/68));
       v.setProperty('--fc-glow-far-alpha',String(alpha*s.glowOuter/68));
-      if(!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0)
+      if(!(s.debug&&s.forceGlow) && (!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0))
         this.setGlow(false);
     }
     setLines(lines, upgrading=false) {
@@ -1348,11 +1349,13 @@ function postAction(action){ try{window.chrome?.webview?.postMessage(action)}cat
 const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
 function applyLayout(){
  const s=settings,g=Core.geometry(s),d=window.devicePixelRatio||1;
- const x=Math.max(0,Math.min(innerWidth/2-12,205));
+ const icon=Math.min(s.iconSize,innerWidth/23);
+ const gap=Math.min(s.barGap,Math.max(0,(innerWidth-285)/9));
+ const x=Math.max(0,Math.min(innerWidth/2,Math.ceil(icon*6.6+36+gap*4)));
  const center=innerWidth/2+Math.max(x-innerWidth/2,Math.min(innerWidth/2-x,s.barX));
  const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
  css('rows-top',g.top);css('bar-top',g.bar);css('bar-center',center);css('bar-size',g.size);
- css('icon-size',Math.min(s.iconSize,innerWidth/23));css('icon-gap',Math.min(s.barGap,Math.max(0,(innerWidth-285)/9)));
+ css('icon-size',icon);css('icon-gap',gap);
  root.style.setProperty('--fc-line-pitch',g.pitch+'px');
  for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
 
@@ -1511,7 +1514,8 @@ function receive(message){
       pureMusic=Boolean(p.pureMusic)&&!searching;
       const unchanged=p.revision!==undefined&&view.revision===p.revision;
       view.revision=p.revision;
-      if(sameTrack && unchanged && !settings.simulate && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
+      if(sameTrack && unchanged && !(settings.debug&&settings.simulate) && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
+      if(settings.debug&&settings.simulate&&sameTrack)break;
       if(sameTrack && spectrumPhase==='lyrics' && !swapTimer && lines.length){
         if(view.busy){view.deferredLines=lines;break;}
         view.setLines(lines,true);

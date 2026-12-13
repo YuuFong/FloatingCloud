@@ -1,10 +1,10 @@
-import asyncio
+import asyncio, os
 from pathlib import Path
 from playwright.async_api import async_playwright
 html=Path(__file__).resolve().parents[1]/'plugin'/'desktop.html'
 async def run():
  async with async_playwright() as p:
-  browser=await p.chromium.launch(executable_path=__import__('os').environ.get('FC_BROWSER','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+  browser=await p.chromium.launch(executable_path=os.environ.get('FC_BROWSER','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
   page=await browser.new_page(viewport={'width':740,'height':220},device_scale_factor=1)
   errors=[]
   page.on('pageerror', lambda ex:errors.append(str(ex)))
@@ -18,5 +18,43 @@ async def run():
   await page.screenshot(omit_background=True)
   assert not errors, errors
   print('page errors:',errors)
+  for scale in [1,1.25,1.5,2]:
+   tab=await browser.new_page(viewport={'width':420,'height':300},device_scale_factor=scale)
+   tab.on('pageerror',lambda ex:errors.append(str(ex)))
+   await tab.set_content(html.read_text(encoding='utf8').replace("view=new RollingView(stage);","view=new RollingView(stage);Object.assign(window,{view,root,toolbar,receive,sample,sent:[]});postAction=msg=>window.sent.push(msg);"))
+   await tab.evaluate("""()=>{
+     window.sent=[];
+     toolbar.style.transition='none';
+     receive({type:'timeline',payload:{positionMs:3500,playing:false}});
+     receive({type:'lyrics',payload:{trackKey:'test',revision:1,lines:sample}});
+   }""")
+   for align in ['left','center','right']:
+    for bg in ['dark','light','gray','mixed']:
+     result=await tab.evaluate("""([align,backdrop])=>{
+       receive({type:'settings',payload:{debug:true,forceGlow:true,forceBar:true,align,backdrop,fontSize:26,lineGap:11}});
+       const row=document.querySelector('.fc-line-primary');
+       const rect=el=>el.getBoundingClientRect();
+       const text=rect(row.querySelector('.fc-text-base')),bar=rect(toolbar);
+       const layout=sent.at(-1).slice(7).split(',').map(Number);
+       return [layout[2],layout[3],bar.top,bar.left+bar.width/2,
+          [text.left,text.left+text.width/2,text.right][['left','center','right'].indexOf(align)],
+          ...['.fc-text-highlight','.fc-near','.fc-far'].map(k=>rect(row.querySelector(k)).left-text.left)];
+     }""",[align,bg])
+     assert abs(result[0]-71*scale)<=.5 and abs(result[1]-210*scale)<=.5,result
+     assert abs(result[2]-71)<.1 and abs(result[3]-210)<.1,result
+     assert abs(result[4]-dict(left=32,center=210,right=388)[align])<.2,result
+     assert max(map(abs,result[5:]))<.2,result
+   await tab.evaluate("""()=>{
+      receive({type:'settings',payload:{lineGap:-8,fontSize:26}});
+      receive({type:'lyrics',payload:{trackKey:'test',revision:2,lines:sample}});
+      window.savedNode=view.rows[0].firstChild;
+      receive({type:'settings',payload:{lineGap:-8,fontSize:26,glowNear:10}});
+   }""")
+   assert await tab.evaluate("view.index===1 && savedNode===view.rows[0].firstChild && view.pitch===29 && !root.classList.contains('debug')")
+   await tab.evaluate("receive({type:'timeline',payload:{positionMs:6600,playing:false}})")
+   await tab.wait_for_function("view.index===2 && !view.busy")
+   await tab.close()
+  assert not errors,errors
+  print('Alignment, layout bridge, upgrade, live glow and compact roll passed')
   await browser.close()
 asyncio.run(run())

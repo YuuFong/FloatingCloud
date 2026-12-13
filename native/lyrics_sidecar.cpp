@@ -119,6 +119,11 @@ std::string poll() {
     std::string result=std::move(latestOutput);latestOutput.clear();
     return result;
 }
+void cancel() {
+    std::lock_guard<std::mutex> lock(guard);
+    ++version;
+    latestInput.clear();latestOutput.clear();hasPending=false;
+}
 void shutdown() {
     {
         std::lock_guard<std::mutex> lock(guard);
