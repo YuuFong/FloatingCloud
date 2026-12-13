@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>FloatingCloud.Setup</AssemblyName>
     <ApplicationTitle>FloatingCloud Setup</ApplicationTitle>
-    <Version>0.5.1</Version>
+    <Version>0.5.6</Version>
   </PropertyGroup>
   <ItemGroup>
     <!-- The native plugin is built and validated before this project is published. -->
