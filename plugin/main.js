@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.2-beta';
+  const VERSION = '0.5.3-beta';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -486,21 +486,83 @@
     }
   }
 
+  // Only inspect host styles while the settings panel is mounted. Do not
+  // sample pixels or depend on an album image or a particular skin plugin.
+  function followHostTheme(panel) {
+    let last='';
+    const parse=value=>{
+      if(!/^rgba?\(/.test(value))return null;
+      const c=value.match(/[\d.]+/g)?.map(Number);
+      return c?.length>=3 && (c.length===3||c[3]>.08)?c.slice(0,3):null;
+    };
+    const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+    const white=[255,255,255],black=[0,0,0];
+    const contrast=c=>Math.max(...c)-Math.min(...c);
+    const rgb=c=>'rgb('+c.join(',')+')';
+    const probe=el('span','');
+    probe.hidden=true;panel.append(probe);
+    return ()=>{
+      if(!panel.isConnected)return;
+      let base,tint;
+      for(let node=panel.parentElement;node;node=node.parentElement){
+        const style=getComputedStyle(node);
+        const stops=style.backgroundImage.match(/rgba?\([^)]+\)/g)||[];
+        const colors=stops.map(parse).filter(Boolean);
+        const bg=parse(style.backgroundColor);
+        base??=bg||colors[colors.length-1];
+        if(bg)colors.push(bg);
+        tint??=colors.find(c=>contrast(c)>14);
+        if(base&&tint)break;
+      }
+      {
+        const host=getComputedStyle(panel);
+        for(const name of ['--cover-color','--album-color','--theme-color','--mdc-theme-primary','--primary-color']){
+          if(tint && name!=='--cover-color' && name!=='--album-color')break;
+          let value=host.getPropertyValue(name).trim();
+          if(!value)continue;
+          if(/^[\d., ]+$/.test(value))value='rgb('+value+')';
+          if(!CSS.supports('color',value))continue;
+          probe.style.color=value;
+          const candidate=parse(getComputedStyle(probe).color);
+          if(candidate){tint=candidate;break;}
+        }
+      }
+      base??=window.matchMedia?.('(prefers-color-scheme: light)').matches?[245,245,245]:[25,25,27];
+      tint??=base;
+      const key=base+'|'+tint;
+      if(key===last)return;
+      last=key;
+      const light=base[0]*.299+base[1]*.587+base[2]*.114>150;
+      const ink=light?black:white,paper=light?white:black;
+      const dominant=Math.max(1,...tint),hue=tint.map(x=>255*x/dominant);
+      const card=mix(mix(base,paper,.28),hue,light ? .08 : .065);
+      const colors={ink:mix(card,ink,.93),card,field:mix(card,ink,.105),
+        border:mix(card,ink,.22),accent:mix(hue,ink,light ? .63 : .58),
+        canvas:mix(black,hue,.105),paper:mix(white,hue,.105)};
+      for(const [name,c] of Object.entries(colors))panel.style.setProperty('--fc-'+name,rgb(c));
+      panel.style.colorScheme=light?'light':'dark';
+    };
+  }
+
   const styleText = `
-  .fc-panel{font-family:system-ui,'Microsoft YaHei',sans-serif;color:var(--mdc-theme-on-surface,#e4e7ef);padding:12px 8px 24px;max-width:930px}
+  .fc-panel{font-family:'Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;color:var(--fc-ink,#e4e7ef);padding:12px 8px 24px;max-width:930px}
   .fc-panel *{box-sizing:border-box}
+  .fc-panel :is(button,select,option,input,textarea,a,summary,h2,h3,label,small){font-family:inherit;accent-color:var(--fc-accent)}
+  .fc-panel :is(textarea,input[type=text]){border:1px solid var(--fc-border);background:var(--fc-field);color:inherit;border-radius:6px;padding:7px}
+  .fc-panel :is(.fc-demo-wrap,.fc-btn,.fc-update,.fc-settings-section,.fc-preview-surface,select){transition:background-color .32s,color .32s,border-color .32s}
+  .fc-panel .fc-btn:hover{border-color:var(--fc-accent)}
   .fc-intro{opacity:.78;line-height:1.65;margin:7px 0 18px;font-size:13px}
   .fc-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
-  .fc-update{margin:8px 0 16px;padding:13px 15px;border:1px solid #3c4960;border-radius:10px;background:rgba(30,40,58,.55)}
+  .fc-update{margin:8px 0 16px;padding:13px 15px;border:1px solid var(--fc-border);border-radius:10px;background:var(--fc-card)}
   .fc-update-title{font-weight:700;font-size:14px;margin-bottom:5px}
   .fc-update-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px}
   .fc-update-link{text-decoration:none;display:inline-block}
   .fc-update-link[hidden]{display:none!important}
   .fc-btn:disabled{cursor:wait;opacity:.6}
-  .fc-btn{cursor:pointer;background:#34465f;border:1px solid #59718e;border-radius:8px;color:#fff;padding:7px 12px;font:inherit;font-size:13px}
-  .fc-btn:focus-visible,.fc-control input:focus-visible,.fc-control select:focus-visible{outline:2px solid #81abef}
+  .fc-btn{cursor:pointer;background:var(--fc-field);border:1px solid var(--fc-border);border-radius:8px;color:inherit;padding:7px 12px;font:inherit;font-size:13px}
+  .fc-btn:focus-visible,.fc-control input:focus-visible,.fc-control select:focus-visible{outline:2px solid var(--fc-accent)}
   .fc-status{font-size:12px;opacity:.8;line-height:1.6;min-height:20px}
-  .fc-demo-wrap{overflow:hidden;background:radial-gradient(ellipse at center,#222a3e,#10151e);border:1px solid #3c4556;border-radius:14px;padding:12px;margin-bottom:18px}
+  .fc-demo-wrap{overflow:hidden;background:var(--fc-card);border:1px solid var(--fc-border);border-radius:14px;padding:12px;margin-bottom:18px}
   .fc-stage{position:relative;overflow:hidden;margin:0 auto;width:100%;height:160px;--fc-pitch:63px;--fc-shadow:3px;--fc-color:#fff;--fc-next:#bdc3d1;--fc-highlight:#fff;--fc-stroke:1px;--fc-stroke-color:#262c35;--fc-align:center}
   .fc-stage.fc-rolling{clip-path:inset(32px 0 0 0)}
   .fc-track{position:absolute;top:32px;left:0;width:100%;transform:translate3d(0,0,0);will-change:transform}
@@ -537,7 +599,7 @@
   .fc-follow-scan .fc-halo-source{clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-near{opacity:var(--fc-glow-alpha)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
-  .fc-line{box-sizing:border-box;padding:0 32px}
+  .fc-line{box-sizing:border-box;padding:0 var(--fc-right,32px) 0 var(--fc-left,32px)}
   .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
@@ -565,32 +627,32 @@
   .fc-stage.fc-no-motion .fc-text-highlight,.fc-stage.fc-no-motion .fc-word-highlight{transition:none}
   /* rAF drives high-frequency YRC scanning; CSS transitions would restart every frame and lag. */
   .fc-preview-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-  .fc-editor-select{border:0;background:#304364;color:#eff5ff;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:600}
+  .fc-editor-select{border:0;background:var(--fc-field);color:inherit;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:600}
   .fc-preview-header .fc-control{margin-left:auto;flex-direction:row;align-items:center}
-  .fc-preview-surface{background:#111928;border-radius:10px;padding:4px 0 18px;margin-bottom:10px}
-  .fc-preview-surface.fc-paper{background:#e6ebf3}
-  .fc-demo-wrap .fc-editor{padding:14px 4px 4px;border:0;border-top:1px solid #ffffff26;border-radius:0;background:none;margin:10px 0 0}
+  .fc-preview-surface{background:var(--fc-canvas);border-radius:10px;padding:4px 0 18px;margin-bottom:10px}
+  .fc-preview-surface.fc-paper{background:var(--fc-paper)}
+  .fc-demo-wrap .fc-editor{padding:14px 4px 4px;border:0;border-top:1px solid var(--fc-border);border-radius:0;background:none;margin:10px 0 0}
   .fc-editor[hidden],.fc-editor .fc-group-heading{display:none!important}
   .fc-editor .fc-control{display:grid;grid-template-columns:1fr auto;align-content:center;gap:6px}
-  .fc-editor .fc-control small{grid-column:2;grid-row:1;color:#adcfff;font-size:13px;font-variant-numeric:tabular-nums}
+  .fc-editor .fc-control small{grid-column:2;grid-row:1;color:var(--fc-accent);font-size:13px;font-variant-numeric:tabular-nums}
   .fc-editor .fc-control :is(select,input[type=range]){grid-column:1/-1;grid-row:2;min-width:0;width:100%}
   .fc-editor .fc-control input[type=checkbox]{grid-column:2;grid-row:1}
   .fc-control small:empty{display:none}
-  .fc-editor .fc-control select{border-color:#ffffff20;border-radius:7px;padding:0 8px}
-  .fc-group-heading{font-size:16px;font-weight:700;margin:0 0 5px;color:#e7efff}
-  .fc-settings-section{margin:16px 0;padding:16px 18px;border:1px solid #3c4960;border-radius:12px;background:rgba(30,40,58,.55)}
+  .fc-editor .fc-control select{border-color:var(--fc-border);border-radius:7px;padding:0 8px}
+  .fc-group-heading{font-size:16px;font-weight:700;margin:0 0 5px;color:inherit}
+  .fc-settings-section{margin:16px 0;padding:16px 18px;border:1px solid var(--fc-border);border-radius:12px;background:var(--fc-card)}
   .fc-section-desc{font-size:12px;line-height:1.55;opacity:.72;margin:0 0 15px}
   .fc-settings-section .fc-form-grid{margin-top:12px}
-  .fc-advanced{margin:18px 0;padding:12px 16px;border:1px solid #3c4960;border-radius:10px}
+  .fc-advanced{margin:18px 0;padding:12px 16px;border:1px solid var(--fc-border);border-radius:10px}
   .fc-advanced summary{cursor:pointer;font-size:13px;font-weight:600}
   .fc-mini{font-size:12px;opacity:.76;line-height:1.6}
   .fc-control select{max-width:100%;text-overflow:ellipsis}
   .fc-form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:13px 18px}
   .fc-control{display:flex;flex-direction:column;gap:7px;font-size:13px}
   .fc-control small{font-size:11px;opacity:.68}
-  .fc-control input[type=range]{width:100%;accent-color:#7fa7ec}
+  .fc-control input[type=range]{width:100%;accent-color:var(--fc-accent)}
   .fc-control input[type=color]{width:66px;height:28px;border:0;background:none}
-  .fc-control select{height:32px;background:#293449;color:white;border:1px solid #586578;border-radius:5px;padding:4px}
+  .fc-control select{height:32px;background:var(--fc-field);color:inherit;border:1px solid var(--fc-border);border-radius:5px;padding:4px}
   .fc-control input[type=checkbox]{margin-right:8px}
   .fc-hint{font-size:12px;opacity:.67;line-height:1.6;margin-top:20px}
   @media(prefers-reduced-motion:reduce){.fc-track{transition:none!important}}
@@ -646,7 +708,7 @@
       v.setProperty('--fc-highlight', palette.scan);
       // Legacy stroke/shadow settings remain in config for compatibility.
       v.setProperty('--fc-align', s.align);
-      v.setProperty('--fc-origin',({left:'32px',center:'50%',right:'calc(100% - 32px)'})[s.align]);
+      v.setProperty('--fc-origin',({left:'var(--fc-left,32px)',center:'50%',right:'calc(100% - var(--fc-right,32px))'})[s.align]);
       v.fontFamily = s.font;
       v.height = (this.pitch * 2 + 32) + 'px'; // top glow gutter; row 3 stays clipped
       v.maxWidth = s.width + 'px';
@@ -1021,10 +1083,12 @@
     tools.append(desktopToggle,unlockButton,refreshButton,resetButton);
     windowTools.append(tools);advanced.append(desktopStatus);
     panel.append(demoWrap,windowTools);
+    const syncTheme=followHostTheme(panel);
+    requestAnimationFrame(syncTheme);
     updateDesktopStatus();
     const desktopStatusTimer=setInterval(()=>{
       if (!panel.isConnected && mountedOnce) {clearInterval(desktopStatusTimer);return;}
-      updateDesktopStatus();
+      syncTheme();updateDesktopStatus();
     },1100);
 
     const inputs = new Map();

@@ -18,7 +18,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar button{display:grid;place-items:center;color:white;background:none;border:none;padding:0;cursor:pointer;height:var(--bar-size);width:var(--cell)}
 #toolbar button[data-action^="seek"]{width:calc(1.5 * var(--cell) + var(--icon-gap) * .5)}
 #toolbar svg{display:block;width:var(--icon-size);height:var(--icon-size);pointer-events:none}
-#toolbar button[data-action^="seek"] svg{width:calc(2 * var(--icon-size))}
+#toolbar button[data-action^="seek"] .normal-icon{width:calc(2 * var(--icon-size))}
+#toolbar [data-action="seekForward"] .normal-icon{position:relative;left:calc(-.125 * (var(--cell) + var(--icon-gap)))}
+#toolbar .fc-tools-left{width:calc(4 * var(--cell) + 3 * var(--icon-gap));justify-content:flex-end}
+#root.settings-open #toolbar button[data-action^="seek"]{width:var(--cell)}
+#toolbar button[data-action="close"] svg{width:calc(.82 * var(--icon-size));height:calc(.82 * var(--icon-size))}
 #root.below #toolbar{transform:translate(-50%,-9px)}
 #root.below.controls-open #toolbar,#root.below.forceBar #toolbar{transform:translate(-50%,0)}
 #toolbar button:hover,#toolbar button:focus-visible{background:transparent;color:#aaccff;filter:drop-shadow(0 1px 3px #000b)}
@@ -28,8 +32,6 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #stage .fc-track{top:32px}
 /* TBL's single text-shadow belongs to all rows; do not override its
    alpha-based primary/translation/secondary palette with FC's old filter. */
-#state{position:absolute;top:5px;left:15px;color:#afbdd5;font-size:11px;opacity:0;pointer-events:none;white-space:nowrap;text-overflow:ellipsis;max-width:95%;overflow:hidden}
-#root.controls-open #state{opacity:.85}
 #stage{cursor:grab}#stage:active{cursor:grabbing}
 /* Center the spectrum between the two lyric rows. */
 #spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
@@ -62,7 +64,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 .boxes .fc-text-base{outline:1px solid pink}
 .hits #stage{background:linear-gradient(transparent 32px,#00ff8022 32px)!important}
 </style></head><body>
-<div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒"></button><button data-action="seekForward" title="前进0.5秒"></button><button data-action="previous" title="上一曲"></button></div><button data-action="toggle" id="play-pause" title="播放/暂停"></button><div class="fc-tools-right"><button data-action="next" title="下一曲"></button><button id="gear" title="快速设置"></button><button data-action="lock" title="锁定，鼠标穿透"></button><button data-action="close" title="关闭浮窗"></button></div></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div><div id="state"></div></div>
+<div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒"></button><button data-action="seekForward" title="前进0.5秒"></button><button data-action="previous" title="上一曲"></button></div><button data-action="toggle" id="play-pause" title="播放/暂停"></button><div class="fc-tools-right"><button data-action="next" title="下一曲"></button><button id="gear" title="快速设置"></button><button data-action="lock" title="锁定，鼠标穿透"></button><button data-action="close" title="关闭浮窗"></button></div></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div></div>
 <script>
 /* FloatingCloud Lite — lyric parsing, playback-clock and render timing primitives.
  * Original implementation. Behaviors informed by ANYNC TaskbarLyrics v1.7.4 (MIT).
@@ -975,20 +977,24 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 (() => {'use strict';
 const Core = window.FloatingCloudCore;
   const styleText = `
-  .fc-panel{font-family:system-ui,'Microsoft YaHei',sans-serif;color:var(--mdc-theme-on-surface,#e4e7ef);padding:12px 8px 24px;max-width:930px}
+  .fc-panel{font-family:'Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;color:var(--fc-ink,#e4e7ef);padding:12px 8px 24px;max-width:930px}
   .fc-panel *{box-sizing:border-box}
+  .fc-panel :is(button,select,option,input,textarea,a,summary,h2,h3,label,small){font-family:inherit;accent-color:var(--fc-accent)}
+  .fc-panel :is(textarea,input[type=text]){border:1px solid var(--fc-border);background:var(--fc-field);color:inherit;border-radius:6px;padding:7px}
+  .fc-panel :is(.fc-demo-wrap,.fc-btn,.fc-update,.fc-settings-section,.fc-preview-surface,select){transition:background-color .32s,color .32s,border-color .32s}
+  .fc-panel .fc-btn:hover{border-color:var(--fc-accent)}
   .fc-intro{opacity:.78;line-height:1.65;margin:7px 0 18px;font-size:13px}
   .fc-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
-  .fc-update{margin:8px 0 16px;padding:13px 15px;border:1px solid #3c4960;border-radius:10px;background:rgba(30,40,58,.55)}
+  .fc-update{margin:8px 0 16px;padding:13px 15px;border:1px solid var(--fc-border);border-radius:10px;background:var(--fc-card)}
   .fc-update-title{font-weight:700;font-size:14px;margin-bottom:5px}
   .fc-update-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px}
   .fc-update-link{text-decoration:none;display:inline-block}
   .fc-update-link[hidden]{display:none!important}
   .fc-btn:disabled{cursor:wait;opacity:.6}
-  .fc-btn{cursor:pointer;background:#34465f;border:1px solid #59718e;border-radius:8px;color:#fff;padding:7px 12px;font:inherit;font-size:13px}
-  .fc-btn:focus-visible,.fc-control input:focus-visible,.fc-control select:focus-visible{outline:2px solid #81abef}
+  .fc-btn{cursor:pointer;background:var(--fc-field);border:1px solid var(--fc-border);border-radius:8px;color:inherit;padding:7px 12px;font:inherit;font-size:13px}
+  .fc-btn:focus-visible,.fc-control input:focus-visible,.fc-control select:focus-visible{outline:2px solid var(--fc-accent)}
   .fc-status{font-size:12px;opacity:.8;line-height:1.6;min-height:20px}
-  .fc-demo-wrap{overflow:hidden;background:radial-gradient(ellipse at center,#222a3e,#10151e);border:1px solid #3c4556;border-radius:14px;padding:12px;margin-bottom:18px}
+  .fc-demo-wrap{overflow:hidden;background:var(--fc-card);border:1px solid var(--fc-border);border-radius:14px;padding:12px;margin-bottom:18px}
   .fc-stage{position:relative;overflow:hidden;margin:0 auto;width:100%;height:160px;--fc-pitch:63px;--fc-shadow:3px;--fc-color:#fff;--fc-next:#bdc3d1;--fc-highlight:#fff;--fc-stroke:1px;--fc-stroke-color:#262c35;--fc-align:center}
   .fc-stage.fc-rolling{clip-path:inset(32px 0 0 0)}
   .fc-track{position:absolute;top:32px;left:0;width:100%;transform:translate3d(0,0,0);will-change:transform}
@@ -1025,7 +1031,7 @@ const Core = window.FloatingCloudCore;
   .fc-follow-scan .fc-halo-source{clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-near{opacity:var(--fc-glow-alpha)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
-  .fc-line{box-sizing:border-box;padding:0 32px}
+  .fc-line{box-sizing:border-box;padding:0 var(--fc-right,32px) 0 var(--fc-left,32px)}
   .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
@@ -1053,32 +1059,32 @@ const Core = window.FloatingCloudCore;
   .fc-stage.fc-no-motion .fc-text-highlight,.fc-stage.fc-no-motion .fc-word-highlight{transition:none}
   /* rAF drives high-frequency YRC scanning; CSS transitions would restart every frame and lag. */
   .fc-preview-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-  .fc-editor-select{border:0;background:#304364;color:#eff5ff;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:600}
+  .fc-editor-select{border:0;background:var(--fc-field);color:inherit;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:600}
   .fc-preview-header .fc-control{margin-left:auto;flex-direction:row;align-items:center}
-  .fc-preview-surface{background:#111928;border-radius:10px;padding:4px 0 18px;margin-bottom:10px}
-  .fc-preview-surface.fc-paper{background:#e6ebf3}
-  .fc-demo-wrap .fc-editor{padding:14px 4px 4px;border:0;border-top:1px solid #ffffff26;border-radius:0;background:none;margin:10px 0 0}
+  .fc-preview-surface{background:var(--fc-canvas);border-radius:10px;padding:4px 0 18px;margin-bottom:10px}
+  .fc-preview-surface.fc-paper{background:var(--fc-paper)}
+  .fc-demo-wrap .fc-editor{padding:14px 4px 4px;border:0;border-top:1px solid var(--fc-border);border-radius:0;background:none;margin:10px 0 0}
   .fc-editor[hidden],.fc-editor .fc-group-heading{display:none!important}
   .fc-editor .fc-control{display:grid;grid-template-columns:1fr auto;align-content:center;gap:6px}
-  .fc-editor .fc-control small{grid-column:2;grid-row:1;color:#adcfff;font-size:13px;font-variant-numeric:tabular-nums}
+  .fc-editor .fc-control small{grid-column:2;grid-row:1;color:var(--fc-accent);font-size:13px;font-variant-numeric:tabular-nums}
   .fc-editor .fc-control :is(select,input[type=range]){grid-column:1/-1;grid-row:2;min-width:0;width:100%}
   .fc-editor .fc-control input[type=checkbox]{grid-column:2;grid-row:1}
   .fc-control small:empty{display:none}
-  .fc-editor .fc-control select{border-color:#ffffff20;border-radius:7px;padding:0 8px}
-  .fc-group-heading{font-size:16px;font-weight:700;margin:0 0 5px;color:#e7efff}
-  .fc-settings-section{margin:16px 0;padding:16px 18px;border:1px solid #3c4960;border-radius:12px;background:rgba(30,40,58,.55)}
+  .fc-editor .fc-control select{border-color:var(--fc-border);border-radius:7px;padding:0 8px}
+  .fc-group-heading{font-size:16px;font-weight:700;margin:0 0 5px;color:inherit}
+  .fc-settings-section{margin:16px 0;padding:16px 18px;border:1px solid var(--fc-border);border-radius:12px;background:var(--fc-card)}
   .fc-section-desc{font-size:12px;line-height:1.55;opacity:.72;margin:0 0 15px}
   .fc-settings-section .fc-form-grid{margin-top:12px}
-  .fc-advanced{margin:18px 0;padding:12px 16px;border:1px solid #3c4960;border-radius:10px}
+  .fc-advanced{margin:18px 0;padding:12px 16px;border:1px solid var(--fc-border);border-radius:10px}
   .fc-advanced summary{cursor:pointer;font-size:13px;font-weight:600}
   .fc-mini{font-size:12px;opacity:.76;line-height:1.6}
   .fc-control select{max-width:100%;text-overflow:ellipsis}
   .fc-form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:13px 18px}
   .fc-control{display:flex;flex-direction:column;gap:7px;font-size:13px}
   .fc-control small{font-size:11px;opacity:.68}
-  .fc-control input[type=range]{width:100%;accent-color:#7fa7ec}
+  .fc-control input[type=range]{width:100%;accent-color:var(--fc-accent)}
   .fc-control input[type=color]{width:66px;height:28px;border:0;background:none}
-  .fc-control select{height:32px;background:#293449;color:white;border:1px solid #586578;border-radius:5px;padding:4px}
+  .fc-control select{height:32px;background:var(--fc-field);color:inherit;border:1px solid var(--fc-border);border-radius:5px;padding:4px}
   .fc-control input[type=checkbox]{margin-right:8px}
   .fc-hint{font-size:12px;opacity:.67;line-height:1.6;margin-top:20px}
   @media(prefers-reduced-motion:reduce){.fc-track{transition:none!important}}
@@ -1134,7 +1140,7 @@ const Core = window.FloatingCloudCore;
       v.setProperty('--fc-highlight', palette.scan);
       // Legacy stroke/shadow settings remain in config for compatibility.
       v.setProperty('--fc-align', s.align);
-      v.setProperty('--fc-origin',({left:'32px',center:'50%',right:'calc(100% - 32px)'})[s.align]);
+      v.setProperty('--fc-origin',({left:'var(--fc-left,32px)',center:'50%',right:'calc(100% - var(--fc-right,32px))'})[s.align]);
       v.fontFamily = s.font;
       v.height = (this.pitch * 2 + 32) + 'px'; // top glow gutter; row 3 stays clipped
       v.maxWidth = s.width + 'px';
@@ -1370,7 +1376,7 @@ const Core = window.FloatingCloudCore;
 let settings=Core.normalizeSettings({}),lines=[],chorusIntervals=[],lastTrackKey='',clock=Core.createClock();
 let ready=false,view=null,lastUpdate=0,playStatus=false,controlsTimer=null,locked=false,pureMusic=false,searching=false,swapTimer=null;
 let spectrumPhase='lyrics',spectrumTimer=null,spectrumTicket=0,displayedSearching=false;
-const stage=document.getElementById('stage'), state=document.getElementById('state');
+const stage=document.getElementById('stage');
 const root=document.getElementById('root'),toolbar=document.getElementById('toolbar');
 function postAction(action){ try{window.chrome?.webview?.postMessage(action)}catch(e){console.warn(e)} }
 const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
@@ -1434,11 +1440,10 @@ function applyLayout(){
  const inset=Math.min(32,available*.12);
  const gap=Math.min(s.barGap,Math.max(0,(available-240)/9));
  const cell=Math.min(g.size,(available-2*inset-8*gap)/9);
- const icon=Math.min(s.iconSize,cell*.70);
+ const icon=Math.min(s.iconSize,cell*.62+gap*.12);
  const span=9*cell+8*gap;
- const first=(1.5*cell+gap*.5-2*icon)/2,last=(cell-icon)/2;
- const anchor=s.align==='left'?32-first:s.align==='right'?innerWidth-32+last-span:(innerWidth-span)/2;
- const wanted=anchor+s.barX;
+ // The toolbar stays put when the lyrics change alignment.
+ const wanted=(innerWidth-span)/2+s.barX;
  const start=Math.max(left,Math.min(right-span,wanted));
  const center=start+span/2;
  const bottom=g.top+2*g.pitch;
@@ -1454,8 +1459,17 @@ function applyLayout(){
 
  root.style.background=s.debug&&({light:'#eee',dark:'#161821',gray:'#808080',mixed:'linear-gradient(120deg,#111,#c45,#fff,#408)'}[s.backdrop])||'';
  syncShortcuts();
+ // The two font controls use regular slots, even when the wider
+ // seek controls are visible. Keep a stable lyric anchor in both states.
+ const bounds=stage.getBoundingClientRect();
  const play=document.getElementById('play-pause').getBoundingClientRect();
  const unlockX=play.left+play.width/2;
+ const close=toolbar.querySelector('[data-action="close"] svg').getBoundingClientRect();
+ const smallLeft=unlockX-3*(cell+gap)-icon/2;
+ const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-close.right;
+ const pad=Math.max(0,Math.min(bounds.width-48,edge));
+ stage.style.setProperty('--fc-left',(s.align==='left'?pad:Math.min(32,bounds.width*.1))+'px');
+ stage.style.setProperty('--fc-right',(s.align==='right'?pad:Math.min(32,bounds.width*.1))+'px');
  postAction('layout:'+[g.top,bottom,y,unlockX,g.size,below?lower+g.size+6:g.height,icon].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
 }
 window.addEventListener('resize',applyLayout);
@@ -1537,7 +1551,6 @@ function renderSpectrumFrame(now){
 }
 requestAnimationFrame(renderSpectrumFrame);
 function renderPlayState(){drawIcon(document.getElementById('play-pause'),playStatus?'pause':'play');}
-function setMessage(msg){state.textContent=msg||''}
 function applyLyricRows(fade=false){
  clearTimeout(swapTimer);swapTimer=null;
  stage.style.transition='';stage.style.opacity='';
@@ -1624,7 +1637,7 @@ function receive(message){
       else if(spectrumPhase==='lyrics')applyLyricRows(wasSearching&&!searching&&lines.length>0);
       // During spectrum exit the last visible search/message frame stays
       // stable; the latest result is applied once the layers finish moving.
-      setMessage(p.title||'');break;
+      break;
     }
     case 'timeline':{
       const p=message.payload||{};
@@ -1653,7 +1666,7 @@ window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change
 // Browser-only mock: deliberate and explicit. No fake playback in production WebView2.
 if(!window.chrome?.webview){
  lines=Core.parseNcmLyrics({yrc:{lyric:'[0,3000](0,800,0)窗外(800,700,0)的风(1500,1000,0)吹过\n[3000,3000](0,900,0)平凡(900,900,0)时刻(1800,900,0)发光\n[6000,3000](0,800,0)把日子(800,900,0)写成(1700,950,0)一首歌'}}).lines;
- view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();setMessage('浏览器演示模式');
+ view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();
 }
 function raf(){
  if(settings.debug&&settings.simulate){

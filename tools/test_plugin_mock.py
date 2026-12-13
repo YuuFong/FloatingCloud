@@ -28,6 +28,16 @@ async def run():
   assert await page.locator('.fc-follow-scan').count()==0
   await page.locator('[data-setting="glowMode"] select').select_option('progress')
   assert await page.locator('.fc-follow-scan').count()==1
+  assert await page.evaluate("""()=>{
+    const panel=document.querySelector('.fc-panel');
+    const font=getComputedStyle(panel).fontFamily;
+    return [...panel.querySelectorAll('button,input,select,textarea,h2,h3')].every(el=>getComputedStyle(el).fontFamily===font);
+  }""")
+  await page.evaluate("document.body.style.background='linear-gradient(#973927,#161616)'")
+  await page.wait_for_function("getComputedStyle(document.querySelector('.fc-panel')).getPropertyValue('--fc-accent').startsWith('rgb(255,1')")
+  await page.evaluate("document.body.style.background='#fafafa';document.body.style.setProperty('--album-color','#146f39')")
+  await page.wait_for_function("getComputedStyle(document.querySelector('.fc-panel')).colorScheme==='light'")
+  assert await page.evaluate("getComputedStyle(document.querySelector('.fc-panel')).getPropertyValue('--fc-accent').startsWith('rgb(17,94,')")
   calls=await page.evaluate('window.__calls')
   ids=[c[0] for c in calls]
   for id in ['floatingcloud.open','floatingcloud.show','floatingcloud.settings','floatingcloud.lyrics','floatingcloud.timeline']:

@@ -30,7 +30,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar button{display:grid;place-items:center;color:white;background:none;border:none;padding:0;cursor:pointer;height:var(--bar-size);width:var(--cell)}
 #toolbar button[data-action^="seek"]{width:calc(1.5 * var(--cell) + var(--icon-gap) * .5)}
 #toolbar svg{display:block;width:var(--icon-size);height:var(--icon-size);pointer-events:none}
-#toolbar button[data-action^="seek"] svg{width:calc(2 * var(--icon-size))}
+#toolbar button[data-action^="seek"] .normal-icon{width:calc(2 * var(--icon-size))}
+#toolbar [data-action="seekForward"] .normal-icon{position:relative;left:calc(-.125 * (var(--cell) + var(--icon-gap)))}
+#toolbar .fc-tools-left{width:calc(4 * var(--cell) + 3 * var(--icon-gap));justify-content:flex-end}
+#root.settings-open #toolbar button[data-action^="seek"]{width:var(--cell)}
+#toolbar button[data-action="close"] svg{width:calc(.82 * var(--icon-size));height:calc(.82 * var(--icon-size))}
 #root.below #toolbar{transform:translate(-50%,-9px)}
 #root.below.controls-open #toolbar,#root.below.forceBar #toolbar{transform:translate(-50%,0)}
 #toolbar button:hover,#toolbar button:focus-visible{background:transparent;color:#aaccff;filter:drop-shadow(0 1px 3px #000b)}
@@ -40,8 +44,6 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #stage .fc-track{top:32px}
 /* TBL's single text-shadow belongs to all rows; do not override its
    alpha-based primary/translation/secondary palette with FC's old filter. */
-#state{position:absolute;top:5px;left:15px;color:#afbdd5;font-size:11px;opacity:0;pointer-events:none;white-space:nowrap;text-overflow:ellipsis;max-width:95%;overflow:hidden}
-#root.controls-open #state{opacity:.85}
 #stage{cursor:grab}#stage:active{cursor:grabbing}
 /* Center the spectrum between the two lyric rows. */
 #spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
@@ -74,7 +76,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 .boxes .fc-text-base{outline:1px solid pink}
 .hits #stage{background:linear-gradient(transparent 32px,#00ff8022 32px)!important}
 </style></head><body>
-<div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒"></button><button data-action="seekForward" title="前进0.5秒"></button><button data-action="previous" title="上一曲"></button></div><button data-action="toggle" id="play-pause" title="播放/暂停"></button><div class="fc-tools-right"><button data-action="next" title="下一曲"></button><button id="gear" title="快速设置"></button><button data-action="lock" title="锁定，鼠标穿透"></button><button data-action="close" title="关闭浮窗"></button></div></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div><div id="state"></div></div>
+<div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒"></button><button data-action="seekForward" title="前进0.5秒"></button><button data-action="previous" title="上一曲"></button></div><button data-action="toggle" id="play-pause" title="播放/暂停"></button><div class="fc-tools-right"><button data-action="next" title="下一曲"></button><button id="gear" title="快速设置"></button><button data-action="lock" title="锁定，鼠标穿透"></button><button data-action="close" title="关闭浮窗"></button></div></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div></div>
 <script>
 '''+core+'''
 </script><script>
@@ -86,7 +88,7 @@ const Core = window.FloatingCloudCore;
 let settings=Core.normalizeSettings({}),lines=[],chorusIntervals=[],lastTrackKey='',clock=Core.createClock();
 let ready=false,view=null,lastUpdate=0,playStatus=false,controlsTimer=null,locked=false,pureMusic=false,searching=false,swapTimer=null;
 let spectrumPhase='lyrics',spectrumTimer=null,spectrumTicket=0,displayedSearching=false;
-const stage=document.getElementById('stage'), state=document.getElementById('state');
+const stage=document.getElementById('stage');
 const root=document.getElementById('root'),toolbar=document.getElementById('toolbar');
 function postAction(action){ try{window.chrome?.webview?.postMessage(action)}catch(e){console.warn(e)} }
 const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
@@ -150,11 +152,10 @@ function applyLayout(){
  const inset=Math.min(32,available*.12);
  const gap=Math.min(s.barGap,Math.max(0,(available-240)/9));
  const cell=Math.min(g.size,(available-2*inset-8*gap)/9);
- const icon=Math.min(s.iconSize,cell*.70);
+ const icon=Math.min(s.iconSize,cell*.62+gap*.12);
  const span=9*cell+8*gap;
- const first=(1.5*cell+gap*.5-2*icon)/2,last=(cell-icon)/2;
- const anchor=s.align==='left'?32-first:s.align==='right'?innerWidth-32+last-span:(innerWidth-span)/2;
- const wanted=anchor+s.barX;
+ // The toolbar stays put when the lyrics change alignment.
+ const wanted=(innerWidth-span)/2+s.barX;
  const start=Math.max(left,Math.min(right-span,wanted));
  const center=start+span/2;
  const bottom=g.top+2*g.pitch;
@@ -170,8 +171,17 @@ function applyLayout(){
 
  root.style.background=s.debug&&({light:'#eee',dark:'#161821',gray:'#808080',mixed:'linear-gradient(120deg,#111,#c45,#fff,#408)'}[s.backdrop])||'';
  syncShortcuts();
+ // The two font controls use regular slots, even when the wider
+ // seek controls are visible. Keep a stable lyric anchor in both states.
+ const bounds=stage.getBoundingClientRect();
  const play=document.getElementById('play-pause').getBoundingClientRect();
  const unlockX=play.left+play.width/2;
+ const close=toolbar.querySelector('[data-action="close"] svg').getBoundingClientRect();
+ const smallLeft=unlockX-3*(cell+gap)-icon/2;
+ const edge=s.align==='left'?smallLeft-bounds.left:bounds.right-close.right;
+ const pad=Math.max(0,Math.min(bounds.width-48,edge));
+ stage.style.setProperty('--fc-left',(s.align==='left'?pad:Math.min(32,bounds.width*.1))+'px');
+ stage.style.setProperty('--fc-right',(s.align==='right'?pad:Math.min(32,bounds.width*.1))+'px');
  postAction('layout:'+[g.top,bottom,y,unlockX,g.size,below?lower+g.size+6:g.height,icon].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
 }
 window.addEventListener('resize',applyLayout);
@@ -253,7 +263,6 @@ function renderSpectrumFrame(now){
 }
 requestAnimationFrame(renderSpectrumFrame);
 function renderPlayState(){drawIcon(document.getElementById('play-pause'),playStatus?'pause':'play');}
-function setMessage(msg){state.textContent=msg||''}
 function applyLyricRows(fade=false){
  clearTimeout(swapTimer);swapTimer=null;
  stage.style.transition='';stage.style.opacity='';
@@ -340,7 +349,7 @@ function receive(message){
       else if(spectrumPhase==='lyrics')applyLyricRows(wasSearching&&!searching&&lines.length>0);
       // During spectrum exit the last visible search/message frame stays
       // stable; the latest result is applied once the layers finish moving.
-      setMessage(p.title||'');break;
+      break;
     }
     case 'timeline':{
       const p=message.payload||{};
@@ -368,7 +377,7 @@ window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change
 // Browser-only mock: deliberate and explicit. No fake playback in production WebView2.
 if(!window.chrome?.webview){
  lines=Core.parseNcmLyrics({yrc:{lyric:'[0,3000](0,800,0)窗外(800,700,0)的风(1500,1000,0)吹过\\n[3000,3000](0,900,0)平凡(900,900,0)时刻(1800,900,0)发光\\n[6000,3000](0,800,0)把日子(800,900,0)写成(1700,950,0)一首歌'}}).lines;
- view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();setMessage('浏览器演示模式');
+ view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();
 }
 function raf(){
  if(settings.debug&&settings.simulate){

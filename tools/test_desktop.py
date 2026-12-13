@@ -10,6 +10,7 @@ async def run():
   page.on('pageerror', lambda ex:errors.append(str(ex)))
   await page.set_content(html.read_text(encoding='utf8'))
   await page.wait_for_timeout(900)
+  assert await page.locator('#state').count()==0
   assert await page.locator('#toolbar button').count()==8
   assert await page.locator('.fc-text-highlight').count()>0, 'text mask missing'
   clip=await page.locator('.fc-text-box').first.evaluate('(el)=>el.style.getPropertyValue("--fc-progress")')
@@ -36,6 +37,9 @@ async def run():
    assert await tab.evaluate("""()=>{
       const slots=Array.from(toolbar.querySelectorAll('[data-quick]'));
       if(slots.length!==5||slots.some(b=>getComputedStyle(b.querySelector('.quick-icon')).opacity!=='1'))return false;
+      const centers=slots.map(b=>{const r=b.querySelector('.quick-icon').getBoundingClientRect();return r.left+r.width/2});
+      if(centers.slice(1).some((v,i)=>Math.abs(v-centers[i]-36)>.15))throw Error('quick slots '+centers);
+      window.small=slots[0].querySelector('.quick-icon').getBoundingClientRect().left;
       sent.length=0;
       for(const b of slots)b.click();
       const actions=sent.filter(a=>a!=='controlsOpen');
@@ -43,6 +47,7 @@ async def run():
       return actions.join(',')==='fontSmaller,fontLarger,refreshLyrics,toggleSpectrum,cycleAlign';
    }""")
    await tab.wait_for_timeout(280)
+   small_x=await tab.evaluate('small')
    for align in ['left','center','right']:
     for bg in ['dark','light','gray','mixed']:
      result=await tab.evaluate("""([align,backdrop])=>{
@@ -55,14 +60,16 @@ async def run():
        if(icons.length!==8||icons.some(i=>Math.abs(i.top+i.height/2-bar.top-bar.height/2)>.1))throw Error('icon baseline');
        const center=i=>i.left+i.width/2;
        if(Math.abs(center(icons[3])-center(bar))>.1)throw Error('play axis');
+       if(Math.abs(center(icons[1])-(center(icons[0])+center(icons[2]))/2)>.12)throw Error('seek midpoint');
+       if(icons[7].width>=icons[6].width)throw Error('close size');
        return [layout[2],layout[3]-center(icons[3])*devicePixelRatio,bar.top,
-          [icons[0].left,center(bar),icons[7].right][['left','center','right'].indexOf(align)],
+          [small,center(bar),icons[7].right][['left','center','right'].indexOf(align)],
           [text.left,text.left+text.width/2,text.right][['left','center','right'].indexOf(align)],
           ...['.fc-text-highlight','.fc-near','.fc-far'].map(k=>rect(row.querySelector(k)).left-text.left)];
      }""",[align,bg])
      assert abs(result[0]-71*scale)<=.5 and abs(result[1])<=.51,result
      assert abs(result[2]-71)<.1 and abs(result[3]-result[4])<.1,result
-     assert abs(result[4]-dict(left=32,center=210,right=388)[align])<.2,result
+     assert abs(result[4]-dict(left=small_x,center=210,right=360.15)[align])<.2,result
      assert max(map(abs,result[5:]))<.2,result
    assert await tab.evaluate("""()=>{
       const glow={fontSize:26,lineGap:11,debug:true,forceGlow:true,chorusGlowEnabled:true};
@@ -94,6 +101,15 @@ async def run():
    assert await tab.evaluate("view.index===1 && savedNode===view.rows[0].firstChild && view.pitch===29 && !root.classList.contains('debug')")
    await tab.evaluate("receive({type:'timeline',payload:{positionMs:6600,playing:false}})")
    await tab.wait_for_function("view.index===2 && !view.busy")
+   for width in [240,300,740]:
+    await tab.set_viewport_size({'width':width,'height':300})
+    assert await tab.evaluate("""()=>{
+      receive({type:'settings',payload:{iconSize:26,barGap:0}});
+      return [...toolbar.querySelectorAll('[data-action^=seek]')].every(b=>{
+       const slot=b.getBoundingClientRect(),icon=b.querySelector('.normal-icon').getBoundingClientRect();
+       return icon.left>=slot.left-.1 && icon.right<=slot.right+.1;
+      });
+    }""")
    await tab.close()
   assert not errors,errors
   print('Alignment, layout bridge, upgrade, live glow and compact roll passed')
