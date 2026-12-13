@@ -248,71 +248,6 @@ internal sealed partial class SetupForm : Form
         }
     }
 
-    private async Task InstallBundledAsync(bool showCompletion = true)
-    {
-        CheckRequirements();
-        SetStatus("正在验证安装器内置的 FloatingCloud 插件包…");
-        var assembly = Assembly.GetExecutingAssembly();
-        await using var source = assembly.GetManifestResourceStream(BundledResource)
-            ?? throw new InvalidOperationException("内置插件包缺失，请从官方 GitHub Actions / Releases 重新下载完整安装器。");
-        var temp = Path.Combine(Path.GetTempPath(), "FloatingCloud-" + Guid.NewGuid().ToString("N") + ".plugin");
-        try
-        {
-            await using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await source.CopyToAsync(target);
-            InstallPlugin(temp, showCompletion);
-        }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
-    }
-
-    private async Task InstallFromGithubAsync()
-    {
-        CheckRequirements();
-        SetStatus("正在读取 GitHub 最新发布信息…");
-        using var releaseResponse = await _http.GetAsync(ReleaseApi);
-        if (releaseResponse.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests)
-            throw new InvalidOperationException("GitHub API 请求受限，可能是共享代理节点被限流。可以切换网络，或直接使用内置离线安装功能。");
-        releaseResponse.EnsureSuccessStatusCode();
-        using var document = JsonDocument.Parse(await releaseResponse.Content.ReadAsStringAsync());
-        var assets = document.RootElement.GetProperty("assets").EnumerateArray();
-        var asset = assets.FirstOrDefault(item =>
-            item.GetProperty("name").GetString() is string name &&
-            name.StartsWith("FloatingCloud-v", StringComparison.OrdinalIgnoreCase) &&
-            name.EndsWith(".plugin", StringComparison.OrdinalIgnoreCase));
-        if (asset.ValueKind == JsonValueKind.Undefined)
-            throw new InvalidOperationException("最新 Release 没有找到 FloatingCloud-v*.plugin，请先发布插件包，或使用本地安装。");
-
-        var url = asset.GetProperty("browser_download_url").GetString() ?? "";
-        if (!url.StartsWith(AllowedDownload, StringComparison.Ordinal))
-            throw new InvalidOperationException("下载来源不是本项目的官方 GitHub Release，已取消操作。");
-        var size = asset.GetProperty("size").GetInt64();
-        if (size <= 0 || size > MaxPackageBytes)
-            throw new InvalidOperationException("插件包大小超出安全限制。");
-
-        var temp = Path.Combine(Path.GetTempPath(), "FloatingCloud-" + Guid.NewGuid().ToString("N") + ".plugin");
-        try
-        {
-            SetStatus("正在下载插件包，请不要关闭程序…");
-            using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-            await using var source = await response.Content.ReadAsStreamAsync();
-            await using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                var buffer = new byte[65536];
-                long total = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer)) != 0)
-                {
-                    total += read;
-                    if (total > MaxPackageBytes) throw new InvalidDataException("下载超过大小限制。");
-                    await target.WriteAsync(buffer.AsMemory(0, read));
-                }
-            }
-            InstallPlugin(temp);
-        }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
-    }
-
     private Task InstallFromLocalAsync()
     {
         using var dialog = new OpenFileDialog
@@ -327,7 +262,7 @@ internal sealed partial class SetupForm : Form
         return Task.CompletedTask;
     }
 
-    private void InstallPlugin(string file, bool showCompletion = true)
+    private static string ValidatePackage(string file)
     {
         if (new FileInfo(file).Length is <= 0 or > MaxPackageBytes)
             throw new InvalidDataException("插件包为空或超过大小限制。");
@@ -349,6 +284,12 @@ internal sealed partial class SetupForm : Form
             if (ParsePluginVersion(version) is null)
                 throw new InvalidDataException("插件包的版本号无效。");
         }
+        return version;
+    }
+
+    private bool InstallPlugin(string file, bool showCompletion = true)
+    {
+        var version = ValidatePackage(file);
         var pluginDir = Path.Combine(_profile, "plugins");
         Directory.CreateDirectory(pluginDir);
         var filename = $"FloatingCloud-v{version}.plugin";
@@ -368,7 +309,7 @@ internal sealed partial class SetupForm : Form
                 (v.Number == incoming.Number && !v.Prerelease && incoming.Prerelease)) &&
             MessageBox.Show(this, $"已安装的 FloatingCloud 版本高于 v{version}。是否仍要降级？",
                 "确认降级", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-            return;
+            return false;
 
         var staging = Path.Combine(pluginDir, "." + Guid.NewGuid().ToString("N") + ".tmp");
         var backups = Path.Combine(_profile, "floatingcloud-backups");
@@ -395,6 +336,7 @@ internal sealed partial class SetupForm : Form
         SetStatus($"已安装 FloatingCloud v{version}。重新启动网易云音乐后生效。");
         if (showCompletion)
             MessageBox.Show(this, $"FloatingCloud v{version} 已安装到 BetterNCM！\n\n重启网易云音乐后，在插件设置中开启桌面浮窗。", "安装成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return true;
     }
 
     private static (Version Number, bool Prerelease)? ParsePluginVersion(string text)

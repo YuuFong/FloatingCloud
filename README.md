@@ -2,48 +2,61 @@
 
 # FloatingCloud ☁️
 
-![FloatingCloud 项目展示横幅](docs/assets/floatingcloud-banner.svg)
+**网易云音乐 Windows 桌面歌词**
 
-适用于 Windows 的网易云音乐透明桌面歌词插件。  
-**让歌词融入桌面，而不是挡住桌面。**
-
-[**下载最新正式版**](https://github.com/YuuFong/FloatingCloud/releases/latest) · [**一键安装**](#快速开始) · [**功能介绍**](#功能亮点) · [**问题反馈**](https://github.com/YuuFong/FloatingCloud/issues)
+[下载一键安装器](https://github.com/YuuFong/FloatingCloud/releases/latest/download/FloatingCloud-Setup.exe) · [最新正式版](https://github.com/YuuFong/FloatingCloud/releases/latest) · [安装说明](#快速开始) · [反馈问题](https://github.com/YuuFong/FloatingCloud/issues)
 
 </div>
 
----
+![中文双行歌词，当前句在上，下一句在下](docs/assets/screenshots/zh.png)
 
-## 认识 FloatingCloud
+把歌词拖到桌面上喜欢的位置，锁定后就能继续工作。当前一句随歌声亮起，下一句留在下方。长句在设定宽度内横向滚动，两端渐隐。
 
-**FloatingCloud** 基于 [BetterNCM](https://github.com/std-microblock/chromatic) 与 [InfLink-rs](https://github.com/apoint123/inflink-rs)，通过独立的 Native / WebView2 透明窗口显示歌词。
+## 原文与翻译
 
-它不拦截网易云音乐自带的桌面歌词，而是提供一套可调节外观、行为与歌词来源的独立悬浮窗。无论是中文、日文或英文歌曲，还是没有歌词的纯音乐，都能有适合的桌面呈现方式。
+打开「优先显示翻译」，有译文时第二行就会跟着原文走。支持 YRC 逐词高亮，只有 LRC 时按整句时间平滑推进。
 
-## 功能亮点
+![日文原词与中文翻译](docs/assets/screenshots/ja.png)
+![英文原词与中文翻译](docs/assets/screenshots/en.png)
 
-- **双行歌词与逐词高亮**：支持 YRC 时间轴、平滑滚动、可调行间距和滚动速度。
-- **多语言译文**：支持对应翻译；没有译文的歌曲仍正常显示双行歌词。
-- **副歌辉光**：在可识别的高亮段落为主行字体增加柔和光晕，强度和范围可调。
-- **纯音乐频谱**：识别纯音乐后显示音频频谱，提供间距、柱高及显示策略设置。
-- **自由布置桌面**：支持悬浮窗移动、锁定、宽度、字体、字号、颜色等个性化设置。
-- **多个歌词来源**：优先按网易云歌曲 ID 获取歌词，普通同步歌词可在播放中升级为匹配的逐词歌词，依次尝试 QQ 音乐、酷狗和 LRCLIB；支持本地 LRC/QRC/KRC 等歌词文件与目录检测，实际可用性依歌曲而异。
-- **版本检查**：设置页显示当前版本；可手动检查更新，打开设置页时按日缓存检查结果，不会在播放时热替换组件。
+## 纯音乐频谱
 
-## 效果展示
+![纯音乐播放时的桌面频谱](docs/assets/screenshots/spectrum.png)
 
-真实运行截图 · FloatingCloud v0.4.38。双行歌词、翻译与纯音乐频谱都在独立透明窗口中呈现，可以自然融入桌面壁纸。
+识别到纯音乐时，浮窗会切换为频谱。悬停在歌词上可以控制播放、微调同步时间。点齿轮还能调整字号、重新获取歌词、切换频谱和对齐方式。
 
-![FloatingCloud 真实桌面效果：多语言双行歌词、译文与纯音乐频谱](docs/assets/screenshots/lyrics-showcase.webp)
+## 调出喜欢的歌词样式
 
-<sub>中文 / 日文 / 英文歌词与译文 · 纯音乐动态频谱</sub>
+在设置页用正在播放的歌曲或演示歌词预览效果。先选字体、字重和对齐方式，再调整两行间距与显示宽度。
 
-### 细节由你决定
+![歌词外观与实时预览](docs/assets/screenshots/appearance.png)
 
-字体、字号、颜色、对齐、行间距、逐词高亮、滚动速度、频谱、辉光和歌词来源都可以在设置页调整，大多数设置自动保存。
+<details>
+<summary>副歌辉光 · 跟随逐词或整行发光</summary>
 
-| 歌词外观与排版 | 滚动、频谱、辉光与歌词来源 |
-| :---: | :---: |
-| <img src="docs/assets/screenshots/settings-appearance.webp" alt="FloatingCloud 歌词外观设置与实时预览" width="100%"> | <img src="docs/assets/screenshots/settings-effects.webp" alt="FloatingCloud 滚动同步、纯音乐频谱、副歌辉光与歌词来源设置" width="100%"> |
+选择「跟随逐词」，只有唱过的部分发光。喜欢整句一起亮起时，可以切换到整行模式。近光和远光的半径、透明度都能单独调节。
+
+![副歌辉光设置与预览](docs/assets/screenshots/glow.png)
+
+</details>
+
+<details>
+<summary>滚动与同步 · 频谱样式 · 离线歌词</summary>
+
+调整歌词时间偏移和换行动画，或为本地歌词指定额外的搜索目录。
+
+![同步、频谱与歌词来源设置](docs/assets/screenshots/sync.png)
+
+</details>
+
+<details>
+<summary>高级设置 · 布局调试与诊断</summary>
+
+可查看窗口边界与按钮点击区域，导入或导出布局。截图来自测试版，版本号以正式发布页为准。
+
+![布局调试工具](docs/assets/screenshots/diagnostics.png)
+
+</details>
 
 ## 快速开始
 
@@ -51,7 +64,7 @@
 
 从 [**Releases · 最新正式版**](https://github.com/YuuFong/FloatingCloud/releases/latest) 下载 **`FloatingCloud-Setup.exe`**，运行后点击 **「一键安装 / 修复」**。
 
-安装器将自动识别网易云音乐路径，并按需部署 **BetterNCM → InfLink-rs → FloatingCloud**。三个组件的程序文件随安装器提供；通常不需要自行安装 BetterNCM 或手动寻找 InfLink-rs。安装时可能弹出 Windows 管理员权限确认。
+安装器将自动识别网易云音乐路径，并按需部署 **BetterNCM → InfLink-rs → FloatingCloud**。从 v0.5.7 起，一键安装优先获取 FC 最新正式版，网络异常时自动使用内置包。安装时可能弹出 Windows 管理员权限确认。
 
 安装完成后启动网易云音乐，在 BetterNCM 的 FloatingCloud 设置中打开桌面浮窗即可。安装器还支持本地导入、版本更新、备份旧版与自定义目录。
 
@@ -65,7 +78,7 @@
 
 如果电脑上已有兼容的 BetterNCM 和 InfLink-rs：
 
-1. 从 [Releases](https://github.com/YuuFong/FloatingCloud/releases/latest) 下载 `FloatingCloud-v0.4.38.plugin`（或最新版本文件）。
+1. 从 [Releases](https://github.com/YuuFong/FloatingCloud/releases/latest) 下载 `FloatingCloud-v版本号.plugin`。
 2. 关闭网易云音乐，将 **原始 `.plugin` 文件** 放入 BetterNCM 的 `plugins` 目录（常见为 `C:\betterncm\plugins`；也可能由 `BETTERNCM_PROFILE` 指定），不要解压。
 3. 移走旧版 FloatingCloud 安装包，重新启动网易云音乐，在插件设置中打开桌面浮窗。
 
@@ -79,7 +92,7 @@
 | 网易云音乐 | 3.x；FC 不再设置补丁版本门槛，实际加载取决于 BetterNCM 和 InfLink-rs |
 | 插件框架 | BetterNCM（通过一键安装器自动部署） |
 | 插件依赖 | InfLink-rs（通过一键安装器自动部署） |
-| 最新正式版 | [v0.5.6](https://github.com/YuuFong/FloatingCloud/releases/tag/v0.5.6) |
+| 最新正式版 | [v0.5.7](https://github.com/YuuFong/FloatingCloud/releases/tag/v0.5.7) |
 
 安装器并不包含网易云音乐客户端本身。由于安装器尚未进行代码签名，Windows SmartScreen 可能提示安全确认；建议仅从本仓库官方 Release 下载。
 
@@ -87,13 +100,13 @@
 
 **一键安装会自动下载最新版 FC 吗？**
 
-「一键安装 / 修复」使用安装器内置的 FC。已有 BetterNCM 和 InfLink-rs 的用户可完全退出网易云，点击「在线更新 FC」直接下载安装 GitHub 最新正式版。网络不可用时，可选择「本地导入 FC」安装已下载的插件包。
+会。安装器先检查 GitHub 正式版，有更新才下载。版本相同或内置包更新时直接使用内置包。断网、限流、超时或下载校验失败时也会自动切回内置包。完成提示会写明实际安装的版本和来源。若本机已装版本更高，会先询问是否降级。
 
 **Q：已经安装 BetterNCM 了，还会重新安装一遍吗？**  
 不会。安装器会检测现有加载器，并自动处理缺少的 InfLink-rs 与 FloatingCloud。
 
 **Q：需要开代理吗？**  
-初次离线安装不需要访问 GitHub API。缺少微软 VC++ 运行库时可能需要联网；插件的在线更新检查也需要连接 GitHub，某些共享代理节点可能遇到 API 限流。
+通常不需要。无法访问 GitHub 时仍可安装内置 FC。缺少微软 VC++ 运行库时可能需要联网；插件的在线更新检查也需要连接 GitHub，某些共享代理节点可能遇到 API 限流。
 
 **Q：为什么设置里显示“高于最新正式版”？**  
 在正式版发布之前，测试构建的版本号可能比 GitHub 最新 Release 新。可手动点击「检查更新」刷新状态。

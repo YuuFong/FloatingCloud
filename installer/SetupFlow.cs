@@ -26,6 +26,7 @@ internal sealed partial class SetupForm
     {
         try
         {
+            if (!TestReleaseSelection()) return 21;
             var assembly = Assembly.GetExecutingAssembly();
             foreach (var (name, expected) in new[] {
                 ("FloatingCloud.Setup.BundledPlugin", "FloatingCloud"),
@@ -221,13 +222,14 @@ internal sealed partial class SetupForm
         _progress.Value = 78;
         SetStatus("步骤 3/3 · 正在安装 FloatingCloud…");
         Directory.CreateDirectory(_profile);
-        await InstallBundledAsync(showCompletion: false);
+        var result = await InstallPreferredAsync();
+        if (result is null) { SetStatus("已取消降级，保留现有 FloatingCloud。"); return; }
         _progress.Value = 100;
         RefreshEnvironment();
-        SetStatus("已完成：BetterNCM、InfLink-rs、FloatingCloud。重启网易云音乐即可使用。");
+        SetStatus($"已完成：BetterNCM、InfLink-rs、FloatingCloud {result}。重启网易云音乐即可使用。");
         MessageBox.Show(this,
             "三个组件已部署完成！\\n\\nBetterNCM：已安装\\nInfLink-rs：" + inflinkResult +
-            "\\nFloatingCloud：已安装\\n\\n现在将启动网易云音乐。",
+            "\\nFloatingCloud：" + result + "\\n\\n现在将启动网易云音乐。",
             "FloatingCloud 安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
         try
         {
