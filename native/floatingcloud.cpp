@@ -141,11 +141,13 @@ void publishWorkArea(HWND h,bool force=false){
     // needed. Do not request a WebView measurement on every drag pixel.
     if(!edges.left&&!edges.right&&!edges.top)edges.bottom=100000;
     static RECT last{};
-    if(!force && last.left==edges.left && last.top==edges.top && last.right==edges.right && last.bottom==edges.bottom)return;
-    last=edges;
+    static LONG lastWidth=0;
+    const LONG clientWidth=r.right-r.left;
+    if(!force && lastWidth==clientWidth && last.left==edges.left && last.top==edges.top && last.right==edges.right && last.bottom==edges.bottom)return;
+    last=edges;lastWidth=clientWidth;
     char json[160];
-    std::snprintf(json,sizeof(json),R"({"left":%ld,"top":%ld,"right":%ld,"bottom":%ld})",
-        edges.left,edges.top,edges.right,edges.bottom);
+    std::snprintf(json,sizeof(json),R"({"left":%ld,"top":%ld,"right":%ld,"bottom":%ld,"width":%ld})",
+        edges.left,edges.top,edges.right,edges.bottom,clientWidth);
     sendToWeb("work",json);
 }
 // Preserve the exact user-dragged virtual-desktop top-left coordinate.

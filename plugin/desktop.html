@@ -1369,7 +1369,11 @@ function drawIcon(button,key){
 for(const button of toolbar.querySelectorAll('button'))drawIcon(button,button.id==='play-pause'?'play':button.dataset.action||button.id);
 let work={left:0,right:0,top:0,bottom:100000};
 function applyLayout(){
- const s=settings,g=Core.geometry(s),d=window.devicePixelRatio||1;
+ if(!innerWidth)return;
+ const s=settings,g=Core.geometry(s);
+ // Win32 may expose virtualized units even when WebView reports a high DPR.
+ // Map CSS coordinates to the actual owner window in either DPI context.
+ const d=work.width>0?work.width/innerWidth:(window.devicePixelRatio||1);
  const left=work.left/d,right=innerWidth-work.right/d,available=Math.max(1,right-left);
  const inset=Math.min(32,available*.12);
  const gap=Math.min(s.barGap,Math.max(0,(available-240)/9));

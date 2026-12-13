@@ -50,6 +50,9 @@ async def run():
      assert abs(result[4]-dict(left=32,center=210,right=388)[align])<.2,result
      assert max(map(abs,result[5:]))<.2,result
    assert await tab.evaluate("""()=>{
+      receive({type:'work',payload:{top:0,left:0,right:0,width:innerWidth,bottom:600}});
+      const virtual=sent.at(-1).slice(7).split(',').map(Number);
+      if(virtual[2]!==71 || virtual[3]>innerWidth-16)throw Error('virtualized DPI');
       receive({type:'work',payload:{top:100*devicePixelRatio,left:0,right:0,bottom:600*devicePixelRatio}});
       const layout=sent.at(-1).slice(7).split(',').map(Number);
       const lower=layout[2]>=layout[1] && layout[5]>=layout[2]+layout[4] && toolbar.getBoundingClientRect().top>=200;
