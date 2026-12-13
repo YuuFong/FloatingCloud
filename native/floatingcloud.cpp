@@ -213,6 +213,44 @@ void hideUnlockButton() {
 // A locked overlay is mouse-transparent and does not receive WM_MOUSEMOVE.
 // Poll global cursor position instead. Hover is a duration INSIDE the lyric
 // window, not a requirement to hold the mouse perfectly still for one second.
+// Color-keyed pixels pass mouse input through to other applications. Use a
+// nearly transparent hit surface and opaque strokes in a single layered HWND.
+void paintUnlock(int x,int y,int size){
+    HDC dc=CreateCompatibleDC(nullptr);
+    if(!dc)return;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=size;info.bmiHeader.biHeight=-size;
+    info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+    void* bits=nullptr;
+    auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+    if(!bitmap){DeleteDC(dc);return;}
+    auto previous=SelectObject(dc,bitmap);
+    auto pixels=static_cast<DWORD*>(bits);
+    std::fill_n(pixels,size*size,0u);
+    // Open padlock on the same 24-unit grid as the toolbar SVG.
+    const int cx=size/2,cy=size/2;
+    auto unit=[](int n){return MulDiv(n,barIcon,24);};
+    HPEN pen=CreatePen(PS_SOLID,std::max(1,unit(2)),RGB(240,245,255));
+    auto oldPen=SelectObject(dc,pen);
+    auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+    RoundRect(dc,cx-unit(8),cy-unit(2),cx+unit(8)+1,cy+unit(10)+1,unit(4),unit(4));
+    MoveToEx(dc,cx-unit(5),cy-unit(2),nullptr);
+    LineTo(dc,cx-unit(5),cy-unit(5));
+    Arc(dc,cx-unit(5),cy-unit(10),cx+unit(5),cy,
+        cx+unit(5),cy-unit(5),cx-unit(5),cy-unit(5));
+    MoveToEx(dc,cx,cy+unit(3),nullptr);LineTo(dc,cx,cy+unit(6));
+    SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
+    GdiFlush();
+    for(int i=0;i<size*size;i++)
+        pixels[i]=(pixels[i]&0xffffff)?(pixels[i]|0xff000000u):0x01000000u;
+    POINT dst{x,y},src{};
+    SIZE bounds{size,size};
+    BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+    if(UpdateLayeredWindow(unlockButton,nullptr,&dst,&bounds,dc,&src,0,&blend,ULW_ALPHA))
+        ShowWindow(unlockButton,SW_SHOWNOACTIVATE);
+    SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);
+}
 void checkLockedHover(bool clicked=false) {
     HWND main=hwnd.load();
     if(!main || (!locked&&!mockLock&&!forceUnlock) || !visible || !IsWindowVisible(main)){
@@ -232,8 +270,8 @@ void checkLockedHover(bool clicked=false) {
     // lines up to the icon. It never starts hovering in the blank header.
     RECT bridge=popupArea;
     if(popupVisible) {
-        bridge.left-=10;bridge.right+=10;
-        if(popupArea.top>=lyricArea.bottom)bridge.top=lyricArea.bottom-2;
+        bridge.left-=barSize;bridge.right+=barSize;
+        if((popupArea.top+popupArea.bottom)/2>=lyricArea.bottom)bridge.top=lyricArea.bottom-2;
         else bridge.bottom=std::max(bridge.bottom,lyricArea.top+2);
     }
     const bool travellingToIcon=popupVisible && PtInRect(&bridge,point);
@@ -242,14 +280,12 @@ void checkLockedHover(bool clicked=false) {
     const ULONGLONG now=GetTickCount64();
     if(!hoveredSince)hoveredSince=now;
     if((!forceUnlock && !clicked && now-hoveredSince<800) || !unlockButton)return;
-    const int buttonWidth=barSize,buttonHeight=barSize;
+    const int hitSize=MulDiv(barSize,3,2);
     RECT owner{};
     if(!GetWindowRect(main,&owner))return;
-    const int x=owner.left+barCenter-barSize/2;
-    const int y=owner.top+barTop;
-    // Place the icon at the center of the measured lock button.
-    SetWindowPos(unlockButton,HWND_TOPMOST,x,y,buttonWidth,buttonHeight,
-        SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    const int x=owner.left+barCenter-hitSize/2;
+    const int y=owner.top+barTop+barSize/2-hitSize/2;
+    paintUnlock(x,y,hitSize);
 }
 void setLock(bool lock) {
     locked = lock;observeLock();
@@ -288,33 +324,7 @@ LRESULT CALLBACK unlockProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             }
             return 0;
         }
-        case WM_PAINT: {
-            PAINTSTRUCT ps{};
-            HDC dc=BeginPaint(h,&ps);
-            RECT rect{};
-            GetClientRect(h,&rect);
-            // The popup background uses a color key.
-            HBRUSH clear=CreateSolidBrush(RGB(1,2,3));
-            FillRect(dc,&rect,clear);
-            DeleteObject(clear);
-            SetBkMode(dc,TRANSPARENT);
-            SetTextColor(dc,RGB(240,245,255));
-            // Open padlock on the same 24-unit grid as the toolbar SVG.
-            const int cx=rect.right/2,cy=rect.bottom/2;
-            auto unit=[](int n){return MulDiv(n,barIcon,24);};
-            HPEN pen=CreatePen(PS_SOLID,std::max(1,unit(2)),RGB(240,245,255));
-            auto oldPen=SelectObject(dc,pen);
-            auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
-            RoundRect(dc,cx-unit(8),cy-unit(2),cx+unit(8)+1,cy+unit(10)+1,unit(4),unit(4));
-            MoveToEx(dc,cx-unit(5),cy-unit(2),nullptr);
-            LineTo(dc,cx-unit(5),cy-unit(5));
-            Arc(dc,cx-unit(5),cy-unit(10),cx+unit(5),cy,
-                cx+unit(5),cy-unit(5),cx-unit(5),cy-unit(5));
-            MoveToEx(dc,cx,cy+unit(3),nullptr);LineTo(dc,cx,cy+unit(6));
-            SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
-            EndPaint(h,&ps);
-            return 0;
-        }
+        case WM_PAINT:ValidateRect(h,nullptr);return 0;
     }
     return DefWindowProcW(h,msg,wp,lp);
 }
@@ -334,9 +344,11 @@ void webReceived(ICoreWebView2WebMessageReceivedEventArgs* args) {
         int t,b,y,x,size,full,icon,force,mock;
         if(swscanf_s(cmd.c_str(),L"layout:%d,%d,%d,%d,%d,%d,%d,%d,%d",&t,&b,&y,&x,&size,&full,&icon,&force,&mock)==9 &&
            t>0 && b>t && full>=b && full<=2000 && size>=4 && size<=256){
+            if(t==lyricTop && b==lyricBottom && barTop==y && barCenter==x &&
+               barSize==size && barIcon==icon && height==full &&
+               forceUnlock==(force!=0) && mockLock==(mock!=0))return;
             lyricTop=t;lyricBottom=b;barTop=y;barCenter=x;barSize=size;barIcon=std::clamp(icon,4,size);
             forceUnlock=force!=0;if(mockLock!=(mock!=0)){mockLock=mock!=0;setLock(locked);}
-            if(unlockButton)InvalidateRect(unlockButton,nullptr,TRUE);
             hideUnlockButton();PostMessageW(hwnd.load(),kHeight,full,0);
             checkLockedHover();
         }
@@ -349,6 +361,8 @@ void webReceived(ICoreWebView2WebMessageReceivedEventArgs* args) {
     else if (cmd==L"seekForward") requestedAction.store(7);
     else if (cmd==L"fontSmaller") requestedAction.store(8);
     else if (cmd==L"fontLarger") requestedAction.store(9);
+    else if (cmd==L"toggleSpectrum") requestedAction.store(12);
+    else if (cmd==L"cycleAlign") requestedAction.store(13);
     else if (cmd==L"refreshLyrics") requestedAction.store(11);
     else if (cmd==L"previous") requestedAction.store(1);
     else if (cmd==L"toggle") requestedAction.store(2);
@@ -641,7 +655,6 @@ DWORD WINAPI windowThread(LPVOID) {
     unlockButton=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_LAYERED,
         popupClass,L"解除锁定",WS_POPUP,
         0,0,32,32,h,nullptr,module,nullptr);
-    if(unlockButton) SetLayeredWindowAttributes(unlockButton,RGB(1,2,3),0,LWA_COLORKEY);
     SetTimer(h,kHoverCheckTimer,80,nullptr);
     SetTimer(h,kSpectrumUpdateTimer,33,nullptr);
     SetEvent(createdEvent);
@@ -813,7 +826,8 @@ static const char* poll(void**){
         case 4:return "close";case 5:return "lock";
         case 6:return "seekBack";case 7:return "seekForward";
         case 8:return "fontSmaller";case 9:return "fontLarger";
-        case 10:return "unlock";case 11:return "refreshLyrics";default:return "";
+        case 10:return "unlock";case 11:return "refreshLyrics";
+        case 12:return "toggleSpectrum";case 13:return "cycleAlign";default:return "";
     }
 }
 static const char* shutdown(void**){fc::stopHost();return "ok";}

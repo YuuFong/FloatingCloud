@@ -19,6 +19,15 @@ async def run():
   await page.wait_for_selector('.fc-panel')
   await page.get_by_text('打开桌面浮窗',exact=True).click()
   await page.wait_for_timeout(550)
+  assert await page.locator('.fc-editor:visible [data-setting="lineGap"]').count()==1
+  await page.locator('.fc-editor-select').select_option(label='副歌辉光')
+  assert await page.locator('[data-setting="glowNear"]').count()==1
+  await page.locator('[data-setting="chorusGlowEnabled"] input').check()
+  await page.locator('[data-setting="glowMode"] select').select_option('line')
+  assert await page.evaluate("window.__config['appearance-v2'].glowMode==='line'")
+  assert await page.locator('.fc-follow-scan').count()==0
+  await page.locator('[data-setting="glowMode"] select').select_option('progress')
+  assert await page.locator('.fc-follow-scan').count()==1
   calls=await page.evaluate('window.__calls')
   ids=[c[0] for c in calls]
   for id in ['floatingcloud.open','floatingcloud.show','floatingcloud.settings','floatingcloud.lyrics','floatingcloud.timeline']:

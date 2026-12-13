@@ -28,6 +28,21 @@ async def run():
      receive({type:'timeline',payload:{positionMs:3500,playing:false}});
      receive({type:'lyrics',payload:{trackKey:'test',revision:1,lines:sample}});
    }""")
+   await tab.evaluate("""()=>{
+      receive({type:'interaction',payload:{lyricClick:true}});
+      document.querySelector('#gear').click();
+   }""")
+   await tab.wait_for_timeout(300)
+   assert await tab.evaluate("""()=>{
+      const slots=Array.from(toolbar.querySelectorAll('[data-quick]'));
+      if(slots.length!==5||slots.some(b=>getComputedStyle(b.querySelector('.quick-icon')).opacity!=='1'))return false;
+      sent.length=0;
+      for(const b of slots)b.click();
+      const actions=sent.filter(a=>a!=='controlsOpen');
+      document.querySelector('#gear').click();
+      return actions.join(',')==='fontSmaller,fontLarger,refreshLyrics,toggleSpectrum,cycleAlign';
+   }""")
+   await tab.wait_for_timeout(280)
    for align in ['left','center','right']:
     for bg in ['dark','light','gray','mixed']:
      result=await tab.evaluate("""([align,backdrop])=>{
@@ -36,11 +51,11 @@ async def run():
        const rect=el=>el.getBoundingClientRect();
        const text=rect(row.querySelector('.fc-text-base')),bar=rect(toolbar);
        const layout=sent.at(-1).slice(7).split(',').map(Number);
-       const icons=Array.from(toolbar.querySelectorAll('svg'),rect);
+       const icons=Array.from(toolbar.querySelectorAll('.normal-icon'),rect);
        if(icons.length!==8||icons.some(i=>Math.abs(i.top+i.height/2-bar.top-bar.height/2)>.1))throw Error('icon baseline');
        const center=i=>i.left+i.width/2;
        if(Math.abs(center(icons[3])-center(bar))>.1)throw Error('play axis');
-       return [layout[2],layout[3]-center(icons[6])*devicePixelRatio,bar.top,
+       return [layout[2],layout[3]-center(icons[3])*devicePixelRatio,bar.top,
           [icons[0].left,center(bar),icons[7].right][['left','center','right'].indexOf(align)],
           [text.left,text.left+text.width/2,text.right][['left','center','right'].indexOf(align)],
           ...['.fc-text-highlight','.fc-near','.fc-far'].map(k=>rect(row.querySelector(k)).left-text.left)];
@@ -49,6 +64,15 @@ async def run():
      assert abs(result[2]-71)<.1 and abs(result[3]-result[4])<.1,result
      assert abs(result[4]-dict(left=32,center=210,right=388)[align])<.2,result
      assert max(map(abs,result[5:]))<.2,result
+   assert await tab.evaluate("""()=>{
+      const glow={debug:true,forceGlow:true,chorusGlowEnabled:true};
+      receive({type:'settings',payload:glow});
+      const source=document.querySelector('.fc-line-primary .fc-halo-source');
+      const clip=()=>getComputedStyle(source).clipPath;
+      if(clip()==='none')return false;
+      receive({type:'settings',payload:{...glow,glowMode:'line'}});
+      return source.isConnected && clip()==='none';
+   }""")
    assert await tab.evaluate("""()=>{
       receive({type:'work',payload:{top:0,left:0,right:0,width:innerWidth,bottom:600}});
       const virtual=sent.at(-1).slice(7).split(',').map(Number);

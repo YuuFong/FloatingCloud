@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.1-beta';
+  const VERSION = '0.5.2-beta';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -44,7 +44,7 @@
   const notify = () => subscribers.forEach(fn => { try { fn(); } catch (e) { console.warn('[FloatingCloud] view update', e); } });
   const setSettings = (patch) => {
     const glowOnly=Object.keys(patch).length>0 && Object.keys(patch).every(key=>
-      ['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'].includes(key));
+      ['glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'].includes(key));
     const previewOnly=Object.keys(patch).length>0 && Object.keys(patch).every(key=>key==='enabled');
     const previousMode=settings.lyricsMode, previousFolders=settings.localLyricsFolders,
       previousGlow=Boolean(settings.chorusGlowEnabled && settings.chorusGlowIntensity>0);
@@ -434,6 +434,16 @@
       } else if (action === 'fontSmaller' || action === 'fontLarger') {
         setSettings({fontSize:Math.min(64,Math.max(14,settings.fontSize+(action==='fontLarger'?1:-1)))});
       }
+      else if(action==='cycleAlign'){
+        setSettings({align:({left:'center',center:'right',right:'left'})[settings.align]});
+      }else if(action==='toggleSpectrum'){
+        if(settings.spectrumMode==='force-spectrum'){
+          setSettings({spectrumMode:plugin.getConfig('spectrum-return-mode','auto')==='lyrics-only'?'lyrics-only':'auto'});
+        }else{
+          plugin.setConfig('spectrum-return-mode',settings.spectrumMode);
+          setSettings({spectrumMode:'force-spectrum'});
+        }
+      }
       else if (action === 'refreshLyrics') live?.refresh();
       else if (action === 'toggle') {
         if (api?.getPlaybackStatus?.() === 'Playing') api.pause?.();
@@ -517,9 +527,14 @@
   .fc-text-highlight,.fc-text-feather{overflow:hidden;text-overflow:ellipsis}
   .fc-text-box{isolation:isolate}
   /* Ellipsize the halo source before diffusing it outside the text box. */
-  .fc-halo{z-index:-1;overflow:hidden;text-overflow:ellipsis;color:rgb(var(--fc-glow-rgb));text-shadow:none}
+  .fc-halo{z-index:-1;color:rgb(var(--fc-glow-rgb));text-shadow:none}
   .fc-near{filter:blur(calc(var(--fc-glow-blur) * .5))}
   .fc-far{filter:blur(calc(var(--fc-glow-wide) * .5))}
+  /* Clip only the light source to the sung prefix. Its parent supplies
+     the diffusion, so the moving edge stays soft and the scan stays sharp. */
+  .fc-halo{overflow:visible}
+  .fc-halo-source{display:block;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+  .fc-follow-scan .fc-halo-source{clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-near{opacity:var(--fc-glow-alpha)}
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
   .fc-line{box-sizing:border-box;padding:0 32px}
@@ -549,6 +564,19 @@
   .fc-word-highlight{position:absolute;inset:0;white-space:pre;color:var(--fc-highlight);pointer-events:none;clip-path:inset(0 calc(100% - var(--fc-word-progress,0%)) 0 0)}
   .fc-stage.fc-no-motion .fc-text-highlight,.fc-stage.fc-no-motion .fc-word-highlight{transition:none}
   /* rAF drives high-frequency YRC scanning; CSS transitions would restart every frame and lag. */
+  .fc-preview-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .fc-editor-select{border:0;background:#304364;color:#eff5ff;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:600}
+  .fc-preview-header .fc-control{margin-left:auto;flex-direction:row;align-items:center}
+  .fc-preview-surface{background:#111928;border-radius:10px;padding:4px 0 18px;margin-bottom:10px}
+  .fc-preview-surface.fc-paper{background:#e6ebf3}
+  .fc-demo-wrap .fc-editor{padding:14px 4px 4px;border:0;border-top:1px solid #ffffff26;border-radius:0;background:none;margin:10px 0 0}
+  .fc-editor[hidden],.fc-editor .fc-group-heading{display:none!important}
+  .fc-editor .fc-control{display:grid;grid-template-columns:1fr auto;align-content:center;gap:6px}
+  .fc-editor .fc-control small{grid-column:2;grid-row:1;color:#adcfff;font-size:13px;font-variant-numeric:tabular-nums}
+  .fc-editor .fc-control :is(select,input[type=range]){grid-column:1/-1;grid-row:2;min-width:0;width:100%}
+  .fc-editor .fc-control input[type=checkbox]{grid-column:2;grid-row:1}
+  .fc-control small:empty{display:none}
+  .fc-editor .fc-control select{border-color:#ffffff20;border-radius:7px;padding:0 8px}
   .fc-group-heading{font-size:16px;font-weight:700;margin:0 0 5px;color:#e7efff}
   .fc-settings-section{margin:16px 0;padding:16px 18px;border:1px solid #3c4960;border-radius:12px;background:rgba(30,40,58,.55)}
   .fc-section-desc{font-size:12px;line-height:1.55;opacity:.72;margin:0 0 15px}
@@ -591,7 +619,7 @@
     }
     applySettings(s) {
       const old=this.settings;
-      const glowKeys=['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
+      const glowKeys=['glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
       const glowOnly=old && glowKeys.some(key=>old[key]!==s[key]) &&
         Object.keys(s).every(key=>glowKeys.includes(key)||old[key]===s[key]);
       this.settings = s;
@@ -640,6 +668,7 @@
       v.setProperty('--fc-glow-rgb',(s.debug&&s.backdrop==='light'||s.foregroundMode==='dark')?'17,24,39':'255,255,255');
       v.setProperty('--fc-glow-blur',radius+'px');
       v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
+      this.stage.classList.toggle('fc-follow-scan',s.glowMode!=='line');
       this.stage.classList.toggle('fc-scan-light',Boolean(s.chorusGlowEnabled&&s.enableWordScan&&s.chorusGlowIntensity>0));
       v.setProperty('--fc-scan-alpha',String(Math.min(.85,alpha*s.glowAlpha/52)));
       v.setProperty('--fc-glow-alpha',String(Math.min(1,alpha*s.glowAlpha/44)));
@@ -680,7 +709,8 @@
       box.append(el('span','fc-text-base',content));
       if(!translation)box.append(el('span','fc-text-highlight',content),el('span','fc-text-feather',content));
       if(!translation)for(const layer of ['near','far']){
-        const halo=el('span','fc-halo fc-'+layer,content);
+        const halo=el('span','fc-halo fc-'+layer);
+        halo.append(el('span','fc-halo-source',content));
         halo.setAttribute?.('aria-hidden','true');box.append(halo);
       }
       const timed=!translation&&Core.wordScanProgress(line,line?.time??0)!==null;
@@ -871,7 +901,7 @@
     diagSelect.addEventListener('change',()=>plugin.setConfig(DIAG_KEY,diagSelect.value));
     diagLabel.append(diagSelect);advanced.append(diagLabel);
     advanced.append(el('p','fc-hint','当前生效：'+diagMode+'。切换后完整退出并重启网易云。'));
-    panel.append(el('div', 'fc-intro', '设置自动保存。点击「打开桌面浮窗」后由 Native/WebView2 显示透明歌词；不会拦截网易云原生桌面歌词。'));
+    panel.append(el('div', 'fc-intro', '在预览区切换歌词外观和副歌辉光。调整会自动保存并同步到桌面浮窗。'));
     // Update checks only run when settings are opened (at most once per day),
     // or when explicitly requested by the user. Never hot-replace native.dll.
     const updater = window.FloatingCloudUpdater;
@@ -894,7 +924,7 @@
       catch(error) { updateStatus.textContent='无法打开浏览器：'+(error?.message||'请手动前往 GitHub Releases'); }
     });
     updateActions.append(updateButton,releaseLink);updateArea.append(updateActions);
-    panel.append(updateArea);
+    // Keep the preview and its controls first.
     const updateKey='update-check-v1', day=24*60*60*1000;
     const presentResult=(result)=>{
       releaseLink.hidden=true;
@@ -945,7 +975,13 @@
       setTimeout(()=>{if(panel.isConnected)void checkUpdates();},0);
     }
     const demoWrap = el('div', 'fc-demo-wrap');
-    const stage = el('div', 'fc-stage'); demoWrap.append(stage);
+    const header=el('div','fc-preview-header');
+    const editor=el('select','fc-editor-select');
+    editor.setAttribute('aria-label','预览调整项目');
+    for(const text of ['歌词外观','副歌辉光'])editor.append(el('option','',text));
+    const preview=el('div','fc-preview-surface');
+    const stage = el('div', 'fc-stage');preview.append(stage);
+    demoWrap.append(header,preview);
     const status = el('div', 'fc-status', '预览模式'); demoWrap.append(status);
     const tools = el('div', 'fc-tools');
     const demoButton = el('button', 'fc-btn', '当前歌曲预览'); demoButton.type = 'button';
@@ -979,8 +1015,12 @@
         (live?.trackInstrumental?'（网易云纯音乐标记）':'')+
         (Core.isInstrumentalRecord(live?.lines)?'（占位词+制作信息）':'');
     }
-    tools.append(demoButton, refreshButton, resetButton, desktopToggle, unlockButton);
-    demoWrap.append(tools, desktopStatus); panel.append(demoWrap);
+    header.append(editor,demoButton);
+    const editors=[];
+    const windowTools=el('section','fc-window-tools');
+    tools.append(desktopToggle,unlockButton,refreshButton,resetButton);
+    windowTools.append(tools);advanced.append(desktopStatus);
+    panel.append(demoWrap,windowTools);
     updateDesktopStatus();
     const desktopStatusTimer=setInterval(()=>{
       if (!panel.isConnected && mountedOnce) {clearInterval(desktopStatusTimer);return;}
@@ -990,19 +1030,20 @@
     const inputs = new Map();
     const configs = [
       ['__section','歌词外观','字体、颜色和桌面浮窗的基本布局'],
-      ['enabled','启用预览','checkbox'], ['font','字体','select',Core.FONT_OPTIONS],
+      ['font','字体','select',Core.FONT_OPTIONS],
       ['fontWeight','字体粗细','select',Core.WEIGHT_OPTIONS],
-      ['fontSize','主行字号（副行小 5px）','range',14,64,1],
-      ['showTranslation','外文歌曲优先显示对应翻译（无翻译时保持双行）','checkbox'],
+      ['fontSize','主行字号（px）','range',14,64,1],
+      ['showTranslation','优先显示翻译','checkbox'],
       ['foregroundMode','歌词前景色','select',[
         {value:'system',label:'跟随系统'},
         {value:'light',label:'浅色歌词'},
         {value:'dark',label:'深色歌词'}
       ]],
-      ['align','对齐方式','select',['left','center','right']],
+      ['align','对齐方式','select',[{value:'left',label:'左对齐'},{value:'center',label:'居中'},{value:'right',label:'右对齐'}]],
       ['width','显示宽度','range',300,1200,10],
-      ['__section','滚动与同步','控制行距、切换速度和歌词时间轴'],
-      ['lineGap','行间距','range',-8,40,1],
+      ['lineGap','两行间距（px）','range',-8,40,1],
+      ['enabled','启用预览','checkbox'],
+      ['__section','滚动与同步','调整切换速度与歌词时间轴'],
       ['offsetMs','歌词时间偏移（ms）','range',-5000,5000,50],
       ['animationSpeed','动画速度倍率','range',.5,2,.1],
       ['enableWordScan','启用逐词或逐行高亮','checkbox'],
@@ -1016,19 +1057,21 @@
       ]]
     ];
     configs.push(
-      ['__section','副歌辉光','已唱部分柔光高亮，有可靠副歌区间时整行增强'],
-      ['chorusGlowEnabled','启用高亮柔光与副歌辉光','checkbox'],
-      ['chorusGlowIntensity','辉光强度','range',0,100,1],
+      ['__section','副歌辉光','逐词模式只让已唱部分发光。切到整行模式后，副歌期间整行发光。'],
+      ['chorusGlowEnabled','启用辉光','checkbox'],
+      ['glowMode','副歌发光方式','select',[{value:'progress',label:'跟随逐词'},{value:'line',label:'整行辉光'}]],
       ['chorusGlowStyle','辉光范围','select',[
         {value:'soft',label:'轻柔'},{value:'standard',label:'标准'}
-      ]]
+      ]],
+      ['chorusGlowIntensity','辉光强度','range',0,100,1],
+      ...Core.layoutControls.filter(([k])=>k.startsWith('glow')).map(([k,label,,min,max])=>[k,label,'range',min,max,1])
     );
     configs.push(['__debug'],...Object.entries(Core.debugFlags).map(([k,label])=>[k,label,'checkbox']),
-      ...Core.layoutControls.map(([k,label,,min,max])=>[k,label,'range',min,max,1]),
+      ...Core.layoutControls.filter(([k])=>!k.startsWith('glow')).map(([k,label,,min,max])=>[k,label,'range',min,max,1]),
       ['backdrop','调试背景','select',['none','light','dark','gray','mixed']]);
     const debugGrid=el('div','fc-form-grid');
     advanced.append(el('h3','','布局调试器'),el('p','fc-mini','打开桌面浮窗后实时调节。字号、行距和宽度沿用上方常规设置。关闭调试模式会隐藏辅助标记并停止模拟，保留布局参数。'),debugGrid);
-    const keys=[...Object.keys(Core.debugFlags),...Core.layoutControls.map(x=>x[0]),'backdrop','fontSize','lineGap','width','align','chorusGlowStyle','chorusGlowIntensity','chorusGlowEnabled'];
+    const keys=[...Object.keys(Core.debugFlags),...Core.layoutControls.map(x=>x[0]),'backdrop','fontSize','lineGap','width','align','glowMode','chorusGlowStyle','chorusGlowIntensity','chorusGlowEnabled'];
     const json=el('textarea','');json.placeholder='布局 JSON';advanced.append(json);
     const report=el('span','fc-mini');
     for(const action of ['导出','复制 JSON','导入','恢复默认']){
@@ -1052,10 +1095,16 @@
       if(key==='__section'){
         const section=el('section','fc-settings-section');
         section.append(el('h3','fc-group-heading',caption),el('p','fc-section-desc',type));
-        grid=el('div','fc-form-grid');section.append(grid);panel.append(section);
+        grid=el('div','fc-form-grid');section.append(grid);
+        if(caption==='歌词外观'||caption==='副歌辉光'){
+          section.classList.add('fc-editor');
+          section.hidden=editors.length>0;
+          editors.push(section);demoWrap.append(section);
+        }else panel.append(section);
         continue;
       }
       const label = el('label','fc-control');
+      label.dataset.setting=key;
       const title = el('span', '', caption);
       const input = type === 'select' ? el('select') : el('input');
       if (type === 'select') for (const item of a) {
@@ -1100,7 +1149,8 @@
         for(const event of ['pointerup','pointercancel','change','blur'])
           input.addEventListener(event,finishWidthAdjustment);
       }
-      label.append(title, input, sub); grid.append(label);
+      label.append(title, input, sub);
+      if(key==='enabled')header.append(label);else grid.append(label);
     }
     const sourceSection=el('section','fc-settings-section');panel.append(sourceSection);
     sourceSection.append(el('h3','fc-group-heading','歌词来源与离线使用'),
@@ -1135,10 +1185,18 @@
     sourceSection.append(el('p','fc-hint',
       '默认先检测网易云本身的下载目录，也搜索 Windows「音乐」文件夹；额外目录只在本机检索，不上传文件或路径。支持旁置 LRC/QRC/KRC 和部分音频内嵌歌词。下载目录里未必存有独立歌词文件，缺失时会继续回退。'));
     advanced.append(el('p','fc-hint','思源黑体需本机安装。YRC 可逐词高亮；普通 LRC 按整行时间平滑扫描。桌面浮窗使用 Native/WebView2，播放时间轴来自 InfLink-rs。'));
-    panel.append(advanced);
+    panel.append(updateArea,advanced);
+    editor.onchange=()=>editors.forEach((section,i)=>section.hidden=editor.selectedIndex!==i);
     const rolling = new RollingView(stage); rolling.applySettings(settings);
     let useDemo = true, raf = 0, lastTrackKey = null, lastLines = null;
-    const sub = () => {if(rolling.settings!==settings)rolling.applySettings(settings);}; subscribers.add(sub);
+    const sub = () => {
+      if(rolling.settings!==settings){
+        rolling.applySettings(settings);
+        for(const sync of inputs.values())sync();
+      }
+      preview.classList.toggle('fc-paper',settings.foregroundMode==='dark');
+    };
+    sub();subscribers.add(sub);
     demoButton.addEventListener('click', () => {
       useDemo = !useDemo;
       demoButton.textContent = useDemo ? '当前歌曲预览' : '切换回演示歌词';
@@ -1184,10 +1242,11 @@
         ? Boolean(song?.clock.isPlaying() && !song?.pureMusic && !song?.trackInstrumental &&
             Core.isChorusActive(song?.chorusIntervals,song?.clock.position()))
         : Core.isChorusActive([{startMs:3500,endMs:7000}],(time-demoOrigin)%14000);
-      rolling.update(idx, progress, ms, glowActive);
+      rolling.update(idx, progress, ms, editor.selectedIndex===1 || glowActive);
       status.textContent = showingReal
         ? (!song?.api ? '未连接 InfLink-rs：缺少可靠播放时间轴' : song.busy ? `正在获取歌词：${song.title}` : song.error || `正在播放：${song.title || '未知歌曲'} · ${song.provider || '未知来源'} · ${(song.kind === 'timed' || song.kind === 'yrc' || song.kind === 'lyricsfile') ? '逐词计时' : 'LRC 行级计时'}`)
-        : 'YRC 逐词动画演示 · 14 秒循环，无需播放歌曲';
+        : '逐词演示 · 14 秒循环';
+      if(editor.selectedIndex===1)status.textContent+=!settings.enableWordScan?' · 请先在滚动与同步中启用高亮':settings.chorusGlowEnabled?' · 仅预览模拟副歌':' · 开启辉光后预览效果';
       raf = requestAnimationFrame(drawFrame);
     };
     if (diag.preview) raf = requestAnimationFrame(drawFrame);

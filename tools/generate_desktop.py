@@ -16,8 +16,16 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #root{width:100%;height:100%;padding:0 10px;box-sizing:border-box;display:block;position:relative}
 #toolbar{position:absolute;left:50%;top:var(--bar-top);transform:translate(-50%,9px);display:flex;align-items:center;gap:4px;width:max-content;max-width:100%;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
 #root.controls-open #toolbar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
-#root.is-locked #toolbar,#root.is-locked #mini-settings{visibility:hidden!important;pointer-events:none!important}
-#root.settings-open #toolbar{visibility:hidden;pointer-events:none}
+#root.is-locked #toolbar{visibility:hidden!important;pointer-events:none!important}
+#toolbar button{position:relative;overflow:hidden}
+#gear svg{transition:transform .28s cubic-bezier(.2,.8,.3,1)}
+.settings-open #gear svg{transform:rotate(90deg)}
+#toolbar button[data-quick] svg{transition:transform .22s ease,opacity .18s ease}
+#toolbar button[data-quick] .quick-icon{position:absolute;transform:translateY(160%);opacity:0;width:var(--icon-size)}
+#root.settings-open #toolbar button[data-quick] .normal-icon{transform:translateY(-160%);opacity:0}
+#root.settings-open #toolbar button[data-quick] .quick-icon{transform:translateY(0);opacity:1}
+#root.spectrum-forced #toolbar .quick-icon[data-icon="toggleSpectrum"]{color:#80bcff}
+@media(prefers-reduced-motion:reduce){#toolbar button[data-quick] svg,#gear svg{transition:none}}
 #toolbar .fc-tools-left,#toolbar .fc-tools-right{display:flex;align-items:center}
 #toolbar button{display:grid;place-items:center;color:white;background:none;border:none;padding:0;cursor:pointer;height:var(--bar-size);width:var(--cell)}
 #toolbar button[data-action^="seek"]{width:calc(1.5 * var(--cell) + var(--icon-gap) * .5)}
@@ -35,9 +43,6 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #state{position:absolute;top:5px;left:15px;color:#afbdd5;font-size:11px;opacity:0;pointer-events:none;white-space:nowrap;text-overflow:ellipsis;max-width:95%;overflow:hidden}
 #root.controls-open #state{opacity:.85}
 #stage{cursor:grab}#stage:active{cursor:grabbing}
-#mini-settings{position:absolute;left:50%;top:var(--bar-top);transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
-#mini-settings.open{display:flex;align-items:center;gap:8px}
-#mini-settings button{background:transparent;color:white;border:0;border-radius:0;padding:3px 8px;cursor:pointer}
 /* Center the spectrum between the two lyric rows. */
 #spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
  left:0;right:0;height:100px;transform:translateY(calc(-50% + var(--fc-line-pitch,53px)));display:flex;visibility:hidden;
@@ -58,9 +63,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
  border-radius:99px;transform-origin:center bottom;box-shadow:0 1px 3px rgba(0,0,0,.6);
  transition:background 280ms ease,opacity 260ms ease;opacity:.78}
 @media(prefers-reduced-motion:reduce){#spectrum span,#root.spectrum-entering.spectrum-entry-active #stage,#root.spectrum-entering.spectrum-entry-active #spectrum,#root.spectrum-exiting.spectrum-exit-active #stage,#root.spectrum-exiting.spectrum-exit-active #spectrum{transition:none}}
-#root #toolbar,#root #mini-settings{left:var(--bar-center)}
+#root #toolbar{left:var(--bar-center)}
 #root #toolbar,#root #toolbar .fc-tools-left,#root #toolbar .fc-tools-right{gap:var(--icon-gap)}
-#root #mini-settings{left:var(--mini-center);height:var(--bar-size);box-sizing:border-box;max-width:100%;padding:0 5px;gap:3px}
 #root.forceBar #toolbar{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #root.simulate #stage{visibility:visible;opacity:1;transform:none}
 #root.simulate #spectrum{display:none}
@@ -70,7 +74,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 .boxes .fc-text-base{outline:1px solid pink}
 .hits #stage{background:linear-gradient(transparent 32px,#00ff8022 32px)!important}
 </style></head><body>
-<div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒"></button><button data-action="seekForward" title="前进0.5秒"></button><button data-action="previous" title="上一曲"></button></div><button data-action="toggle" id="play-pause" title="播放/暂停"></button><div class="fc-tools-right"><button data-action="next" title="下一曲"></button><button id="gear" title="快速设置"></button><button data-action="lock" title="锁定，鼠标穿透"></button><button data-action="close" title="关闭浮窗"></button></div></div><div id="mini-settings"><span>字号</span><button data-action="fontSmaller" title="减小字号">−</button><button data-action="fontLarger" title="增大字号">+</button><button data-action="refreshLyrics" title="重新获取当前歌词" aria-label="重新获取当前歌词">⟳</button></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div><div id="state"></div></div>
+<div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒"></button><button data-action="seekForward" title="前进0.5秒"></button><button data-action="previous" title="上一曲"></button></div><button data-action="toggle" id="play-pause" title="播放/暂停"></button><div class="fc-tools-right"><button data-action="next" title="下一曲"></button><button id="gear" title="快速设置"></button><button data-action="lock" title="锁定，鼠标穿透"></button><button data-action="close" title="关闭浮窗"></button></div></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div><div id="state"></div></div>
 <script>
 '''+core+'''
 </script><script>
@@ -87,6 +91,13 @@ const root=document.getElementById('root'),toolbar=document.getElementById('tool
 function postAction(action){ try{window.chrome?.webview?.postMessage(action)}catch(e){console.warn(e)} }
 const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
 const icons={
+ fontSmaller:'<path d="M2 19L8 5l6 14M4 14h8M15 11h7"/>',
+ fontLarger:'<path d="M2 19L8 5l6 14M4 14h8M15 11h7M18.5 7.5v7"/>',
+ refreshLyrics:'<path d="M20 10a8 8 0 1 0-.5 6M20 4v6h-6"/>',
+ toggleSpectrum:'<path stroke-width="2.6" d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10M21 9v6"/>',
+ left:'<path d="M3 5h18M3 12h12M3 19h16"/>',
+ center:'<path d="M3 5h18M6 12h12M4 19h16"/>',
+ right:'<path d="M3 5h18M9 12h12M5 19h16"/>',
  previous:'<path d="M4 4v16M20 4L8 12l12 8Z"/>',
  next:'<path d="M20 4v16M4 4l12 8-12 8Z"/>',
  play:'<path fill="currentColor" d="M4 3l16 9-16 9Z"/>',
@@ -95,15 +106,39 @@ const icons={
  lock:'<rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>',
  close:'<path d="M2 2l20 20M2 22L22 2"/>'
 };
-function drawIcon(button,key){
- if(button.dataset.icon===key)return;
- button.dataset.icon=key;
+function drawIcon(button,key,quick=false){
+ const name=quick?'quick-icon':'normal-icon';
+ const old=button.querySelector('.'+name);
+ if(old?.dataset.icon===key)return;
  const seek=key.startsWith('seek');
  const shape=seek?'<path d="M1 12h8'+(key==='seekForward'?'M5 8v8':'')+'M18 5a5 7 0 1 0 0 14a5 7 0 1 0 0-14M27 19h.1M39 5h-8v7q9-4 8 3t-8 2M47 9h-3q-4 2 0 5t0 5h-3"/>':icons[key];
- button.innerHTML='<svg aria-hidden="true" viewBox="0 0 '+(seek?48:24)+' 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+shape+'</svg>';
+ const svg='<svg class="'+name+'" data-icon="'+key+'" aria-hidden="true" viewBox="0 0 '+(seek?48:24)+' 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+shape+'</svg>';
+ if(old)old.outerHTML=svg;else button.insertAdjacentHTML('beforeend',svg);
  button.setAttribute('aria-label',button.title);
 }
 for(const button of toolbar.querySelectorAll('button'))drawIcon(button,button.id==='play-pause'?'play':button.dataset.action||button.id);
+const shortcuts={
+ seekBack:['fontSmaller','减小字号'],seekForward:['fontLarger','增大字号'],
+ previous:['refreshLyrics','重新获取当前歌词'],toggle:['toggleSpectrum','切换频谱'],next:['cycleAlign','切换对齐方式']
+};
+const slots=Array.from(toolbar.querySelectorAll('[data-action]')).filter(b=>shortcuts[b.dataset.action]);
+for(const b of slots){
+ b.dataset.normalTitle=b.title;
+ b.dataset.quick=shortcuts[b.dataset.action][0];
+}
+function syncShortcuts(){
+ const active=root.classList.contains('settings-open');
+ root.classList.toggle('spectrum-forced',settings.spectrumMode==='force-spectrum');
+ for(const b of slots){
+   const key=b.dataset.quick;
+   drawIcon(b,key==='cycleAlign'?settings.align:key,true);
+   const title=key==='toggleSpectrum'?(settings.spectrumMode==='force-spectrum'?'恢复原频谱策略':'显示频谱'):
+     key==='cycleAlign'?'切换对齐方式 · 当前'+({left:'左对齐',center:'居中',right:'右对齐'})[settings.align]:shortcuts[b.dataset.action][1];
+   b.title=active?title:b.dataset.normalTitle;
+   b.setAttribute('aria-label',b.title);
+ }
+ document.getElementById('gear').setAttribute('aria-pressed',String(active));
+}
 let work={left:0,right:0,top:0,bottom:100000};
 function applyLayout(){
  if(!innerWidth)return;
@@ -130,20 +165,19 @@ function applyLayout(){
  const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
  css('rows-top',g.top);css('bar-top',y);css('bar-center',center);css('bar-size',g.size);
  css('cell',cell);css('icon-size',icon);css('icon-gap',gap);
- css('mini-center',available<180?(left+right)/2:Math.max(left+90,Math.min(right-90,center)));
  root.style.setProperty('--fc-line-pitch',g.pitch+'px');
  for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
 
  root.style.background=s.debug&&({light:'#eee',dark:'#161821',gray:'#808080',mixed:'linear-gradient(120deg,#111,#c45,#fff,#408)'}[s.backdrop])||'';
- const lock=toolbar.querySelector('[data-action="lock"]').getBoundingClientRect();
- const lockX=lock.left+lock.width/2;
- postAction('layout:'+[g.top,bottom,y,lockX,g.size,below?lower+g.size+6:g.height,icon].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
+ syncShortcuts();
+ const play=document.getElementById('play-pause').getBoundingClientRect();
+ const unlockX=play.left+play.width/2;
+ postAction('layout:'+[g.top,bottom,y,unlockX,g.size,below?lower+g.size+6:g.height,icon].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
 }
 window.addEventListener('resize',applyLayout);
 function hideControls(){
  clearTimeout(controlsTimer);controlsTimer=null;
- root.classList.remove('controls-open','settings-open');
- document.getElementById('mini-settings').classList.remove('open');
+ root.classList.remove('controls-open','settings-open');syncShortcuts();
  if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
  postAction('settingsClosed');postAction('controlsClosed');
 }
@@ -154,14 +188,13 @@ function openControls(){
  if(!root.classList.contains('settings-open'))controlsTimer=setTimeout(hideControls,3500);
 }
 document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',ev=>{
- ev.stopPropagation();postAction(b.dataset.action);
+ ev.stopPropagation();postAction(root.classList.contains('settings-open')&&b.dataset.quick||b.dataset.action);
  if(b.dataset.action==='lock'||b.dataset.action==='close')hideControls();
  else openControls();
 }));
 document.getElementById('gear').addEventListener('click',ev=>{
  ev.stopPropagation();
- const active=document.getElementById('mini-settings').classList.toggle('open');
- root.classList.toggle('settings-open',active);
+ const active=root.classList.toggle('settings-open');syncShortcuts();
  postAction(active?'settingsOpen':'settingsClosed');openControls();
 });
 const spectrumEl=document.getElementById('spectrum');

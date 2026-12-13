@@ -60,7 +60,7 @@ test('quick settings refresh action reaches the current lyric lookup', () => {
   const html = fs.readFileSync(path.join(root, 'plugin/desktop.html'), 'utf8');
   const native = fs.readFileSync(path.join(root, 'native/floatingcloud.cpp'), 'utf8');
   const main = fs.readFileSync(path.join(root, 'plugin/main.js'), 'utf8');
-  assert.match(html, /data-action="refreshLyrics"[^>]*aria-label="重新获取当前歌词"/);
+  assert.match(html, /previous:\['refreshLyrics','重新获取当前歌词'\]/);
   assert.match(native, /cmd==L"refreshLyrics"/);
   assert.match(native, /case 11:return "refreshLyrics"/);
   assert.match(main, /action === 'refreshLyrics'\) live\?\.refresh\(\)/);

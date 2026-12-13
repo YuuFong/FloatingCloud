@@ -32,7 +32,7 @@
     spectrumMode: 'auto',
     offsetMs: 0, animationSpeed: 1, showTranslation: false,
     enableWordScan: true,
-    chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
+    glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
     localLyricsFolders: ''
   });
@@ -99,6 +99,7 @@
       animationSpeed: clamp(number(v.animationSpeed, 1), .5, 2),
       showTranslation: Boolean(v.showTranslation), // original + translation when provided
       enableWordScan: Boolean(v.enableWordScan),
+      glowMode: v.glowMode==="line"?"line":"progress",
       chorusGlowEnabled: Boolean(v.chorusGlowEnabled),
       chorusGlowIntensity: clamp(number(v.chorusGlowIntensity, 30), 0, 100),
       chorusGlowStyle: ['soft','standard'].includes(v.chorusGlowStyle)
