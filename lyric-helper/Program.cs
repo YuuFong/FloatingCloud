@@ -16,18 +16,9 @@ record ChorusSegment(double startMs, double endMs);
 record WordResult(string text, double start, double duration);
 record LineResult(double time, double duration, string text, string translation, WordResult[] words, string kind);
 record Response(string trackKey, string provider, string kind, bool pureMusic, LineResult[] lines,
-    string? error, ChorusSegment[]? chorus = null);
+    string? error, ChorusSegment[]? chorus = null,bool provisional=false,string policy="ncm-word-v3");
 
-sealed class NoCacheStore<T> : ILyricCacheStore<T> where T : class
-{
-    public bool TryGet(string key,out T? payload,out LyricAcquisitionKind acquisition)
-    { payload=null;acquisition=LyricAcquisitionKind.Unknown;return false; }
-    public void Store(string key,T payload) { }
-    public void Remove(string key) { }
-    public void Clear() { }
-}
-
-static class Program
+static partial class Program
 {
     private static readonly HttpClient ChorusClient = new();
     // This optional NetEase endpoint returns explicit start/end milliseconds.
@@ -111,30 +102,72 @@ static class Program
         }
         return null;
     }
-    static async Task<Response?> LookupOnline(Request q, CancellationToken token)
+    static string RecordingDirectory(Request q)
     {
-        // Use TBL's complete resolution coordinator: source routing, direct
-        // Netease song ID, scoring, concurrent fallback and persistent caches.
-        var cacheDir=Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.ApplicationData),"FloatingCloud","database");
-        var cache=q.ForceRefresh
-            ? new LyricPipelineCache(new NoCacheStore<RawLyricCacheEnvelope>(),
-                new NoCacheStore<ParsedLyricCacheEnvelope>())
-            : new LyricPipelineCache(
-                new JsonLyricCacheStore<RawLyricCacheEnvelope>(Path.Combine(cacheDir,"raw-v1.json")),
-                new JsonLyricCacheStore<ParsedLyricCacheEnvelope>(Path.Combine(cacheDir,"parsed-v1.json")));
-        // v1 cached resolutions produced with Netease incorrectly ranked first.
-        // Start a new resolved cache so an upgrade re-evaluates TBL's source order.
-        using var resolvedCache=new JsonResolvedLyricCache(Path.Combine(cacheDir,"resolved-v2.json"));
-        ILyricSource[] sources=[new QqMusicLyricSource(),new KugouLyricSource(),
-            new NeteaseLyricSource(),new LrcLibLyricSource()];
-        // Match TBL's default trust order. The first high-confidence provider
-        // wins early, so putting Netease first changed both lyric and
-        // translation content even though the coordinator was the same.
-        var order=KnownLyricProviders.OnlineTrustOrder;
+        // TBL resolved entries alone key by title/artist. Scope by recording too.
+        var key=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(new {q.TrackKey,q.NcmId,q.Title,q.Artist,q.Album,q.DurationMs})));
+        return Path.Combine(cacheRoot,key);
+    }
+    static async Task<Response?> LookupOnline(Request q, CancellationToken token, ILyricSource[]? fixtures=null)
+    {
+        Response? best=null;
+        string? error=null;
+        ILyricSource[] providers=fixtures??[new NeteaseLyricSource(),new QqMusicLyricSource(),new KugouLyricSource(),new LrcLibLyricSource()];
+        foreach(var provider in providers){
+            var dir=Path.Combine(RecordingDirectory(q),provider.ProviderId.Value);
+            foreach(var name in new[]{"resolved.json","raw-v1.json","parsed-v1.json"}){
+                var path=Path.Combine(dir,name);
+                if(File.Exists(path)&&(q.ForceRefresh||File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddDays(-7)))
+                    File.Delete(path);
+            }
+        }
+        foreach(var provider in providers){
+            if(token.IsCancellationRequested){error="timeout";break;}
+            using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
+            budget.CancelAfter(2200);
+            var source=new CheckedSource(provider,q);
+            Response? hit;
+            try{hit=await ResolveOne(q,source,budget.Token);}
+            catch(OperationCanceledException){error="timeout";continue;}
+            catch(HttpRequestException){error="network";continue;}
+            if(source.NetworkError)error="network";
+            if(source.TimedOut||budget.IsCancellationRequested)error="timeout";
+            if(source.Instrumental)return new Response(q.TrackKey,"Netease","instrumental",true,[],null);
+            if(hit==null)continue;
+            if(hit.pureMusic){if(provider.ProviderId==KnownLyricProviders.Netease && q.NcmId>0)return hit;continue;}
+            if(hit.kind=="timed"){
+                if(best?.provider=="Netease")foreach(var (l,i) in hit.lines.Select((l,i)=>(l,i))){
+                    if(l.translation.Length>0)continue;
+                    var matches=best.lines.Where(x=>Math.Abs(x.time-l.time)<=350 &&
+                        x.text.Replace(" ","")==l.text.Replace(" ","")).Take(2).ToArray();
+                    if(matches.Length==1)hit.lines[i]=l with {translation=matches[0].translation};
+                }
+                return hit;
+            }
+            if(best!=null)continue;
+            best=hit;
+            await File.WriteAllTextAsync(partialPath+".tmp",JsonSerializer.Serialize(hit with {provisional=true}));
+            File.Move(partialPath+".tmp",partialPath,true);
+        }
+        return best!=null?best with {error=error}:new Response(q.TrackKey,"","none",false,[],error??"uncollected");
+    }
+    static string cacheRoot=Path.Combine(Environment.GetFolderPath(
+        Environment.SpecialFolder.ApplicationData),"FloatingCloud","database","ncm-word-v3");
+    static string partialPath="";
+    static async Task<Response?> ResolveOne(Request q,ILyricSource source,CancellationToken token)
+    {
+        var cacheDir=Path.Combine(RecordingDirectory(q),source.ProviderId.Value);
+        Directory.CreateDirectory(cacheDir);
+        var cache=new LyricPipelineCache(
+            new JsonLyricCacheStore<RawLyricCacheEnvelope>(Path.Combine(cacheDir,"raw-v1.json")),
+            new JsonLyricCacheStore<ParsedLyricCacheEnvelope>(Path.Combine(cacheDir,"parsed-v1.json")));
+        using var resolvedCache=new JsonResolvedLyricCache(Path.Combine(cacheDir,"resolved.json"));
+        ILyricSource[] sources=[source];
+        LyricProviderId[] order=[source.ProviderId];
         using var coordinator=new LyricResolutionCoordinator(sources,
             [new LyricifyPayloadDecoder()],[new LyricifyPayloadParser()],cache,
-            resolvedLyricCache:q.ForceRefresh?null:resolvedCache,
+            trustPolicy:new LyricProviderTrustPolicy(order,order),resolvedLyricCache:resolvedCache,
             sourceSelectionResolver:_=>new LyricSourceSelection(order,null));
         var track=new TrackInfo(q.TrackKey,q.Title,q.Artist,q.Album,
             q.NcmId>0?"Netease":"External",
@@ -142,7 +175,14 @@ static class Program
             q.NcmId>0?q.NcmId.ToString():null);
         var resolved=(await coordinator.ResolveWithResultAsync(track,token)).Lyrics;
         if(resolved is null)return null;
+        if(source.ProviderId==KnownLyricProviders.Netease && q.NcmId>0){
+            if(resolved.CandidateId!=q.NcmId.ToString())return null;
+        }else if(!resolved.Diagnostics.TryGetValue("identityScore",out var score) ||
+            !int.TryParse(score,out var n) || n<LyricMatchingPolicy.ImmediateAcceptanceScore)return null;
         var parsed=resolved.Content;
+        bool real=parsed.TimingProvenance==LyricTimingProvenance.ProviderSupplied &&
+            parsed.TimingKind!=LyricTimingKind.LineTimed &&
+            (source.ProviderId!=KnownLyricProviders.Netease || parsed.Format==LyricPayloadFormat.Yrc);
         // TBL also recognizes a single non-information line containing "纯音乐"
         // when the parsed provider flag is absent (for example Netease's prose
         // placeholder). Use the same projected document as LyricSyncService.
@@ -156,10 +196,10 @@ static class Program
                 line.StartTime.TotalMilliseconds,
                 line.EndTime is null?0:Math.Max(0,(line.EndTime.Value-line.StartTime).TotalMilliseconds),
                 line.Text,line.Translation??string.Empty,
-                line.Segments.Select(seg=>new WordResult(seg.Text,
+                !real?[]:line.Segments.Select(seg=>new WordResult(seg.Text,
                     seg.StartTime.TotalMilliseconds,
                     (seg.EndTime-seg.StartTime).TotalMilliseconds)).ToArray(),
-                line.Segments.Count>0?"timed":"lrc")).ToArray();
+                real && line.Segments.Count>0?"timed":"lrc")).ToArray();
         return lines.Length==0?null:new Response(q.TrackKey,resolved.ProviderId.Value,
             lines.Any(line=>line.words.Length>0)?"timed":"lrc",false,lines,null);
     }
@@ -192,20 +232,21 @@ static class Program
             if(remote is {pureMusic:true})return remote;
             if(remote is {lines.Length:>0})return remote;
         }
-        if(local is null)
+        if(mode=="online-first" && online)
         {
             try {local=await LookupLocal(q,total.Token);}catch(OperationCanceledException){}
             if(local is {pureMusic:true})return local;
             if(local is {lines.Length:>0})return local;
         }
-        return local??remote??new Response(q.TrackKey,"","none",false,[],
+        return remote??local??new Response(q.TrackKey,"","none",false,[],
             online?"no verified online or local timed lyrics":"offline-no-local-lyrics");
     }
 
     public static async Task<int> Main(string[] args)
     {
+        if(args is ["--self-test"])return await TestPolicy();
         if(args.Length!=2)return 2;
-        var output=args[1];
+        var output=args[1];partialPath=output+".partial";
         try {
             // Input is base64-encoded JSON, not shell interpolated metadata.
             var input=Encoding.UTF8.GetString(Convert.FromBase64String(args[0]));
@@ -226,5 +267,46 @@ static class Program
             }catch{ /* parent treats absent output as unavailable */ }
             return 1;
         }
+    }
+}
+
+sealed class CheckedSource(ILyricSource inner,Request q):ILyricSource
+{
+    public LyricProviderId ProviderId=>inner.ProviderId;
+    public bool NetworkError,Instrumental,TimedOut;
+    internal static string Edition(string title)=>string.Join("|",System.Text.RegularExpressions.Regex.Matches(
+        title.ToLowerInvariant(),@"\b(live|cover|remix|demo|acoustic|instrumental|remaster(?:ed)?|karaoke|edit|sped up|slowed)\b|现场|演唱会|翻唱|伴奏|重制|合唱|录音室|加速|降调|不插电").Select(m=>m.Value));
+    public async Task<IReadOnlyList<SourceTrackCandidate>> SearchAsync(LyricSearchPlan plan,CancellationToken token=default)
+    {
+        try {
+            var hits=await inner.SearchAsync(plan,token);
+            return hits.Where(c=>ProviderId==KnownLyricProviders.Netease && q.NcmId>0
+                ? c.CandidateId==q.NcmId.ToString()
+                : Edition(c.Title)==Edition(q.Title) && q.Artist.Length>0 && q.DurationMs>0 &&
+                  c.Duration.TotalMilliseconds>0 && Math.Abs(c.Duration.TotalMilliseconds-q.DurationMs)<=3000).ToArray();
+        }catch(OperationCanceledException){TimedOut=true;throw;}
+        catch(HttpRequestException){NetworkError=true;throw;}
+    }
+    public async Task<RawLyricPayload?> FetchAsync(SourceTrackCandidate candidate,CancellationToken token=default)
+    {
+        try{
+            // TBL 1.7.4 collapses both flags to null in MapLyrics. Preserve them
+            // at the Lyricify API boundary without making a duplicate request.
+            if(inner is NeteaseLyricSource && q.NcmId>0){
+                var r=await Lyricify.Lyrics.Helpers.ProviderHelper.NeteaseApi
+                    .GetLyricNew(candidate.CandidateId).WaitAsync(token);
+                if(r==null){NetworkError=true;return null;}
+                if(r.Uncollected)return null;
+                if(r.Nolyric){Instrumental=true;return null;}
+                var yrc=!string.IsNullOrWhiteSpace(r.Yrc?.Lyric);
+                var body=yrc?r.Yrc?.Lyric:r.Lrc?.Lyric;
+                if(string.IsNullOrWhiteSpace(body))return null;
+                return new RawLyricPayload(ProviderId,candidate.CandidateId,
+                    yrc?LyricPayloadFormat.Yrc:LyricPayloadFormat.Lrc,body,
+                    yrc?r.Ytlrc?.Lyric??r.Tlyric?.Lyric:r.Tlyric?.Lyric,false,false,new Dictionary<string,string>());
+            }
+            return await inner.FetchAsync(candidate,token);
+        }
+        catch(HttpRequestException){NetworkError=true;throw;}
     }
 }

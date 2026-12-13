@@ -36,7 +36,7 @@ std::string base64(const std::string& data) {
     }
     return out;
 }
-std::string launch(const std::string& json) {
+std::string launch(const std::string& json,uint64_t generation) {
     wchar_t path[MAX_PATH]{};
     HMODULE mod=nullptr;
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
@@ -48,7 +48,7 @@ std::string launch(const std::string& json) {
     wchar_t temp[MAX_PATH]{};
     if(!GetTempPathW(MAX_PATH,temp))return {};
     const auto dest=std::filesystem::path(temp)/
-        (L"FloatingCloud-lyrics-"+std::to_wstring(GetCurrentProcessId())+L".json");
+        (L"FloatingCloud-lyrics-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(generation)+L".json");
     DeleteFileW(dest.c_str());
     const auto encoded=base64(json);
     std::wstring cmd=L"\""+exe.wstring()+L"\" "+std::wstring(encoded.begin(),encoded.end())
@@ -58,13 +58,29 @@ std::string launch(const std::string& json) {
     const BOOL ok=CreateProcessW(exe.c_str(),mutableCommand.data(),nullptr,nullptr,FALSE,
         CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);
     if(!ok)return {};
-    DWORD status=WaitForSingleObject(pi.hProcess,15000);
+    const auto partial=dest.wstring()+L".partial";
+    DWORD status=WAIT_TIMEOUT;
+    const auto deadline=GetTickCount64()+14000;
+    while(GetTickCount64()<deadline && (status=WaitForSingleObject(pi.hProcess,40))==WAIT_TIMEOUT){
+        {
+            std::lock_guard<std::mutex> lock(guard);
+            if(!running || generation!=version)break;
+        }
+        if(GetFileAttributesW(partial.c_str())!=INVALID_FILE_ATTRIBUTES){
+            std::ifstream stream(std::filesystem::path(partial),std::ios::binary);
+            std::string data((std::istreambuf_iterator<char>(stream)),std::istreambuf_iterator<char>());
+            stream.close();DeleteFileW(partial.c_str());
+            std::lock_guard<std::mutex> lock(guard);
+            if(generation==version && data.size()<=512*1024)latestOutput=std::move(data);
+        }
+    }
     if(status==WAIT_TIMEOUT) {
         TerminateProcess(pi.hProcess,1);
         WaitForSingleObject(pi.hProcess,3000);
     }
     CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
-    if(status!=WAIT_OBJECT_0)return {};
+    DeleteFileW(partial.c_str());DeleteFileW((partial+L".tmp").c_str());
+    if(status!=WAIT_OBJECT_0){DeleteFileW(dest.c_str());return {};}
     std::ifstream input(dest,std::ios::binary);
     if(!input)return {};
     std::string text((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
@@ -82,7 +98,7 @@ void run() {
             request=std::move(latestInput);
             hasPending=false;generation=version;
         }
-        auto result=launch(request);
+        auto result=launch(request,generation);
         {
             std::lock_guard<std::mutex> lock(guard);
             if(generation==version)latestOutput=std::move(result);

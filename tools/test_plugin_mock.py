@@ -3,6 +3,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 p=Path(__file__).resolve().parents[1]/'plugin'
 core=(p/'core.js').read_text(encoding='utf8')
+core+='\n'+(p/'vendor'/'tbl-presentation.js').read_text(encoding='utf8')
 main=(p/'main.js').read_text(encoding='utf8')
 MOCK='''window.__calls=[];window.__config={};window.plugin={getConfig:(key,def)=>window.__config[key]??def,setConfig:(key,val)=>{window.__config[key]=val;},onLoad:(cb)=>{window.__load=cb},onConfig:(cb)=>{window.__view=cb},onUnload:(cb)=>{window.__unload=cb}};
 window.betterncm_native={native_plugin:{call(id,args){window.__calls.push([id,args]);if(id==='floatingcloud.ping')return 'native-loaded';if(id==='floatingcloud.open')return 'started';if(id==='floatingcloud.status')return 'ready';return 'ok';}}};
@@ -10,7 +11,7 @@ window.InfLinkApi={getCurrentSong:()=>({ncmId:123,songName:'测试歌曲',author
 '''
 async def run():
  async with async_playwright() as b:
-  browser=await b.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+  browser=await b.chromium.launch(executable_path=__import__('os').environ.get('FC_BROWSER','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
   page=await browser.new_page(viewport={'width':1100,'height':800})
   errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
   escaped=lambda text: text.replace('</script','<\\/script')

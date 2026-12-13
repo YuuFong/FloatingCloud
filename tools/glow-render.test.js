@@ -116,7 +116,7 @@ test('preview toggle does not disable desktop lyric rendering',()=>{
   view.applySettings(Core.normalizeSettings({enabled:false,lineGap:20,chorusGlowEnabled:true}));
   view.update(0,0,0,true);
   assert.equal(stage.style.opacity,'1');
-  assert.equal(stage.style['--fc-toolbar-gap'],'20px');
+  assert.equal(stage.style['--fc-toolbar-gap'],'18px');
   assert.equal(Number(stage.style['--fc-secondary-scale']),25/30);
   assert.equal(stage.classList.contains('fc-chorus-glow'),true);
 });

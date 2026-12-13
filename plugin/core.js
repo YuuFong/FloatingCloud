@@ -56,6 +56,22 @@
       spectrum: darkText ? '#111827' : '#ffffff'
     };
   }
+  const layoutControls=[
+    ['barX','工具栏 X',0,-160,160],['barY','工具栏 Y',0,-40,24],
+    ['barGap','图标间距',4,0,16],['iconSize','图标大小',15,10,26],
+    ['toolbarGap','工具栏间距',18,0,36],['fontDelta','主次行字号差',5,0,12],
+    ['glowNear','近光半径',6,1,14],['glowFar','远光半径',12,2,24],
+    ['glowAlpha','近光透明度 %',68,0,100],['glowOuter','远光透明度 %',29,0,100],
+    ['glowMs','辉光过渡 ms',420,0,1600]
+  ];
+  const debugFlags={debug:'开发者调试模式',bounds:'窗口边界',webBounds:'WebView 边界',boxes:'行盒与文本',barBounds:'工具栏边界',hits:'命中区域',forceBar:'常显工具栏',forceUnlock:'常显解锁按钮',mockLock:'模拟锁定',forceGlow:'模拟副歌',simulate:'模拟逐词与滚动'};
+  function geometry(s){
+    const pitch=Math.ceil(Math.max(s.fontSize*1.08,s.fontSize*1.25+s.lineGap));
+    const size=Math.max(32,s.iconSize+10);
+    const top=Math.max(112,size+s.toolbarGap+44);
+    const bar=Math.min(top-size,Math.round(top+(pitch-s.fontSize)/2-size-s.toolbarGap+s.barY));
+    return {pitch,size,top,bar,height:top+2*pitch+6,delta:Math.min(s.fontDelta,s.fontSize-10)};
+  }
   function normalizeSettings(input) {
     const v = Object.assign({}, DEFAULTS, input && typeof input === 'object' ? input : {});
     const validFonts = FONT_OPTIONS.map(f => f.value);
@@ -69,7 +85,10 @@
         ? v.foregroundMode : 'system',
       strokeWidth: clamp(number(v.strokeWidth, 1.4), 0, 5),
       shadow: clamp(number(v.shadow, 3), 0, 16),
-      lineGap: clamp(number(v.lineGap, 12), 0, 40),
+      lineGap: clamp(number(v.lineGap, 12), -8, 40),
+      ...Object.fromEntries(layoutControls.map(([k,,d,min,max])=>[k,clamp(number(v[k],d),min,max)])),
+      ...Object.fromEntries(Object.keys(debugFlags).map(k=>[k,v[k]===true])),
+      backdrop:['light','dark','gray','mixed'].includes(v.backdrop)?v.backdrop:'none',
       spectrumGap: clamp(number(v.spectrumGap, 3), 0, 14),
       spectrumBarWidth: clamp(number(v.spectrumBarWidth, 3), 1, 12),
       spectrumMode: ['auto','force-spectrum','lyrics-only'].includes(v.spectrumMode)
@@ -374,7 +393,7 @@
       reset() { basePosition = 0; baseStamp = now(); playing = false; }
     };
   }
-  return { DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
+  return { geometry,layoutControls,debugFlags,DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
     attachTranslations, parseNcmLyrics, parseLyricsfile, parseLrclibRecord,
     isInstrumentalPlaceholder, isLyricCredit, isInstrumentalRecord, isNcmInstrumental, shouldDisplaySpectrum, resolveIndex, lineProgress, wordProgress, wordScanProgress, lyricProgress, restoreLyricSpacing, normalizeChorusIntervals, isChorusActive, createClock };
 });

@@ -16,15 +16,15 @@ assert '--fc-spectrum-bar-width' in html, 'renderer must use adjusted bar width'
 assert 'id="resize-guide"' in html, 'width guide div missing'
 assert 'background:rgba(16,20,30,.58)' in html, 'dark translucent width guide missing'
 assert "classList.toggle('width-adjusting'" in html, 'width guide must respond to setting payload'
-assert 'fc-line-translation{font-size:calc(var(--fc-font-size) - 5px);color:var(--fc-translation);opacity:1' in html, 'translation should use TBL secondary size and alpha hierarchy'
-assert 'fc-line-secondary{font-size:calc(var(--fc-font-size) - 5px)' in html, 'next lyric should use its own smaller font metrics'
+assert 'fc-line-translation{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-translation);opacity:1' in html, 'translation should use TBL secondary size and alpha hierarchy'
+assert 'fc-line-secondary{font-size:calc(var(--fc-font-size) - var(--fc-delta))' in html, 'next lyric should use its own smaller font metrics'
 assert 'lyricPalette(settings.foregroundMode' in html, 'theme-derived lyric palette missing'
-assert 'top:calc(92px + var(--fc-line-pitch,53px) - 9px)' in html, 'spectrum center must align just above lyric-row midpoint'
+assert 'top:calc(var(--rows-top) + var(--fc-line-pitch,53px))' in html, 'spectrum center must align just above lyric-row midpoint'
 assert "bar.style.height=Math.round(8+value*62)+'px'" in html, 'spectrum height increase missing'
 assert "root.style.setProperty('--fc-line-pitch'" in html, 'spectrum center must update with lyric line pitch'
 assert '--fc-color' in html and 'fc-line-translation' in html, 'TBL color hierarchy missing'
 assert 'text-shadow:0 1px 2px rgba(0,0,0,.36)' not in html, 'stacked text shadows darken the scan layers'
-assert "Core.lyricPalette(s.foregroundMode,false)" in html, 'transparent desktop lyrics must not inherit WebView theme'
+assert "Core.lyricPalette(s.debug&&s.backdrop==='light'?'dark':s.foregroundMode,false)" in html, 'transparent desktop lyrics must not inherit WebView theme'
 assert 'fc-scan-enabled' in html and 'fc-text-base{color:var(--fc-next)' in html, 'unplayed current lyric words must use TBL secondary tone'
 assert 'clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0)' in html, 'safe highlighted lyric clip missing'
 assert '-webkit-mask-image:linear-gradient' not in html, 'GPU animated mask must stay disabled in playback hotfix'
@@ -37,7 +37,7 @@ assert "length:32" in html, 'TaskbarLyrics 32-band renderer is missing'
 assert 'controlsOpen' in html and 'fontSmaller' in html
 assert 'id="spectrum"' in html and 'spectrumTargets' in html
 assert "正在获取歌词" in html and 'p.searching' in html
-assert 'top:49px' in html and 'top:92px' in html
+assert 'top:var(--bar-top)' in html and 'var(--rows-top)' in html
 assert 'background:rgba(21,26,34,.90)' not in html
 assert html.count('class="fc-stage"')==1
 scripts=re.findall(r'<script>([\s\S]*?)</script>',html)

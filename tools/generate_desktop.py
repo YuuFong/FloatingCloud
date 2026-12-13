@@ -14,7 +14,7 @@ html='''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;font-family:"Microsoft YaHei",sans-serif;color:white;user-select:none}
 #root{width:100%;height:100%;padding:0 10px;box-sizing:border-box;display:block;position:relative}
-#toolbar{position:absolute;left:50%;top:49px;transform:translate(-50%,9px);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;width:max-content;max-width:calc(100% - 24px);border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
+#toolbar{position:absolute;left:50%;top:var(--bar-top);transform:translate(-50%,9px);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;width:max-content;max-width:calc(100% - 24px);border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
 #root.controls-open #toolbar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 #root.is-locked #toolbar,#root.is-locked #mini-settings{display:none!important}
 #root.settings-open #toolbar{visibility:hidden;pointer-events:none}
@@ -29,21 +29,21 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 }
 #toolbar button{color:white;font:600 15px "Segoe UI Symbol","Microsoft YaHei",sans-serif;border:0;background:transparent;cursor:pointer;padding:5px 8px;border-radius:6px}
 #toolbar button:hover,#toolbar button:focus-visible{background:transparent;color:#aaccff;filter:drop-shadow(0 1px 3px #000b)}
-#resize-guide{position:absolute;top:92px;left:0;right:0;bottom:8px;background:rgba(16,20,30,.58);border:1px solid rgba(190,203,226,.38);border-radius:7px;box-sizing:border-box;opacity:0;pointer-events:none;transition:opacity 130ms ease;z-index:1}
+#resize-guide{position:absolute;top:var(--rows-top);left:0;right:0;bottom:8px;background:rgba(16,20,30,.58);border:1px solid rgba(190,203,226,.38);border-radius:7px;box-sizing:border-box;opacity:0;pointer-events:none;transition:opacity 130ms ease;z-index:1}
 #root.width-adjusting #resize-guide{opacity:1}
-#stage{z-index:2;width:100%;position:absolute;top:calc(60px + var(--fc-toolbar-gap,12px));left:0;right:0;min-height:0;overflow:hidden;box-sizing:border-box;background:transparent!important;border:0;margin:0 auto;opacity:1;transform:translateY(0)}
+#stage{z-index:2;width:100%;position:absolute;top:calc(var(--rows-top) - 32px);left:0;right:0;min-height:0;overflow:hidden;box-sizing:border-box;background:transparent!important;border:0;margin:0 auto;opacity:1;transform:translateY(0)}
 #stage .fc-track{top:32px}
 /* TBL's single text-shadow belongs to all rows; do not override its
    alpha-based primary/translation/secondary palette with FC's old filter. */
 #state{position:absolute;top:5px;left:15px;color:#afbdd5;font-size:11px;opacity:0;pointer-events:none;white-space:nowrap;text-overflow:ellipsis;max-width:95%;overflow:hidden}
 #root.controls-open #state{opacity:.85}
 #stage{cursor:grab}#stage:active{cursor:grabbing}
-#mini-settings{position:absolute;left:50%;top:46px;transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
+#mini-settings{position:absolute;left:50%;top:var(--bar-top);transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
 #mini-settings.open{display:flex;align-items:center;gap:8px}
 #mini-settings button{background:transparent;color:white;border:0;border-radius:0;padding:3px 8px;cursor:pointer}
 /* The original + translation/next rows sit at 92..(92+2*pitch).
    Spectrum axis = midpoint between row centers, nudged 9px upward. */
-#spectrum{width:100%;position:absolute;top:calc(92px + var(--fc-line-pitch,53px) - 9px);
+#spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
  left:0;right:0;height:100px;transform:translateY(calc(-50% + var(--fc-line-pitch,53px)));display:flex;visibility:hidden;
  align-items:center;justify-content:center;gap:var(--fc-spectrum-gap,3px);
  pointer-events:none;opacity:0}
@@ -62,6 +62,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
  border-radius:99px;transform-origin:center bottom;box-shadow:0 1px 3px rgba(0,0,0,.6);
  transition:background 280ms ease,opacity 260ms ease;opacity:.78}
 @media(prefers-reduced-motion:reduce){#spectrum span,#root.spectrum-entering.spectrum-entry-active #stage,#root.spectrum-entering.spectrum-entry-active #spectrum,#root.spectrum-exiting.spectrum-exit-active #stage,#root.spectrum-exiting.spectrum-exit-active #spectrum{transition:none}}
+#root #toolbar,#root #mini-settings{left:var(--bar-center)}
+#root #toolbar,#root #toolbar .fc-tools-left,#root #toolbar .fc-tools-right{gap:var(--icon-gap)}
+#root #toolbar button{font-size:var(--icon-size);height:var(--bar-size);padding:0 4px}
+#root.forceBar #toolbar{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#root.simulate #stage{visibility:visible;opacity:1;transform:none}
+#root.simulate #spectrum{display:none}
+.bounds{outline:1px solid orange;outline-offset:-1px}
+.webBounds{box-shadow:inset 0 0 0 3px #00ccffaa}
+.boxes .fc-line,.barBounds #toolbar{outline:1px dashed cyan}
+.boxes .fc-text-base{outline:1px solid pink}
+.hits #stage{background:linear-gradient(transparent 32px,#00ff8022 32px)!important}
 </style></head><body>
 <div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒">−0.5s</button><button data-action="seekForward" title="前进0.5秒">+0.5s</button><button data-action="previous" title="上一曲">⏮</button></div><button data-action="toggle" id="play-pause" title="播放/暂停">Ⅱ</button><div class="fc-tools-right"><button data-action="next" title="下一曲">⏭</button><button id="gear" title="快速设置">⚙</button><button data-action="lock" title="锁定，鼠标穿透">♙</button><button data-action="close" title="关闭浮窗">✕</button></div></div><div id="mini-settings"><span>字号</span><button data-action="fontSmaller" title="减小字号">−</button><button data-action="fontLarger" title="增大字号">+</button><button data-action="refreshLyrics" title="重新获取当前歌词" aria-label="重新获取当前歌词">⟳</button></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div><div id="state"></div></div>
 <script>
@@ -78,6 +89,21 @@ let spectrumPhase='lyrics',spectrumTimer=null,spectrumTicket=0,displayedSearchin
 const stage=document.getElementById('stage'), state=document.getElementById('state');
 const root=document.getElementById('root'),toolbar=document.getElementById('toolbar');
 function postAction(action){ try{window.chrome?.webview?.postMessage(action)}catch(e){console.warn(e)} }
+const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
+function applyLayout(){
+ const s=settings,g=Core.geometry(s),d=window.devicePixelRatio||1;
+ const x=Math.max(0,Math.min(innerWidth/2-12,205));
+ const center=innerWidth/2+Math.max(x-innerWidth/2,Math.min(innerWidth/2-x,s.barX));
+ const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
+ css('rows-top',g.top);css('bar-top',g.bar);css('bar-center',center);css('bar-size',g.size);
+ css('icon-size',Math.min(s.iconSize,innerWidth/23));css('icon-gap',Math.min(s.barGap,Math.max(0,(innerWidth-285)/9)));
+ root.style.setProperty('--fc-line-pitch',g.pitch+'px');
+ for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
+
+ root.style.background=s.debug&&({light:'#eee',dark:'#161821',gray:'#808080',mixed:'linear-gradient(120deg,#111,#c45,#fff,#408)'}[s.backdrop])||'';
+ postAction('layout:'+[g.top,g.top+2*g.pitch,g.bar,center,g.size,g.height].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
+}
+window.addEventListener('resize',applyLayout);
 function hideControls(){
  clearTimeout(controlsTimer);controlsTimer=null;
  root.classList.remove('controls-open','settings-open');
@@ -211,10 +237,11 @@ function startSpectrumExit(){
 function receive(message){
   if (!message || typeof message !== 'object')return;
   switch(message.type){
-    case 'settings':settings=Core.normalizeSettings(message.payload);view.applySettings(settings);root.style.setProperty('--fc-line-pitch',Math.ceil(settings.fontSize*1.35+settings.lineGap)+'px');root.classList.toggle('width-adjusting',Boolean(message.payload?.widthGuide));root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);applySpectrumGeometry();break;
+    case 'settings':settings=Core.normalizeSettings(message.payload);view.applySettings(settings);applyLayout();root.classList.toggle('width-adjusting',Boolean(message.payload?.widthGuide));root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);applySpectrumGeometry();break;
     case 'lyrics':{
       const p=message.payload||{};
       if(p.trackKey===lastTrackKey&&lines.length&&p.lines===undefined)return;
+      const sameTrack=p.trackKey===lastTrackKey && !searching && !p.searching && !pureMusic && !p.pureMusic && lines.length;
       const wasSearching=searching;
       lastTrackKey=String(p.trackKey||'');
       searching=Boolean(p.searching);
@@ -226,6 +253,15 @@ function receive(message){
           ]
         : Array.isArray(p.lines)?p.lines.slice(0,300):[];
       pureMusic=Boolean(p.pureMusic)&&!searching;
+      const unchanged=p.revision!==undefined&&view.revision===p.revision;
+      view.revision=p.revision;
+      if(sameTrack && unchanged && !settings.simulate && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
+      if(sameTrack && spectrumPhase==='lyrics' && !swapTimer && lines.length){
+        if(view.busy){view.deferredLines=lines;break;}
+        view.setLines(lines,true);
+        const pos=clock.position(),idx=Core.resolveIndex(lines,pos);
+        view.update(idx,Core.lyricProgress(lines,idx,pos),pos,view.glowActive);break;
+      }
       if(pureMusic){
         if(spectrumPhase==='exiting')settleSpectrum();
         else if(spectrumPhase==='lyrics')startSpectrumEntry();
@@ -253,7 +289,7 @@ function receive(message){
   }
 }
 window.chrome?.webview?.addEventListener('message',ev=>receive(ev.data));
-view=new RollingView(stage);view.applySettings(settings);
+view=new RollingView(stage);view.applySettings(settings);applyLayout();
 window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change',()=>{
  view.applySettings(settings);
  root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);
@@ -264,6 +300,16 @@ if(!window.chrome?.webview){
  view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();setMessage('浏览器演示模式');
 }
 function raf(){
+ if(settings.debug&&settings.simulate){
+   const t=performance.now()%9000;
+   view.setLines(sample);view.update(Math.floor(t/3000),t%3000/3000,t,t<6000);
+   requestAnimationFrame(raf);return;
+ }
+ if(view.lines===sample)view.setLines(lines);
+ if(view.deferredLines&&!view.busy){
+   if(view.deferredLines===lines)view.setLines(lines,true);
+   view.deferredLines=null;
+ }
  const pos=searching?0:clock.position(),index=searching?0:Core.resolveIndex(lines,pos),progress=searching?0:Core.lyricProgress(lines,index,pos);
  const chorusActive=playStatus&&!searching&&!pureMusic&&
    Core.isChorusActive(chorusIntervals,pos-settings.offsetMs);
@@ -274,6 +320,6 @@ requestAnimationFrame(raf);
 })();
 </script></body></html>'''
 # Inline renderer's css text onto document with a small boot script; reuse CSS verbatim from v0.3.
-html=html.replace('view=new RollingView(stage);view.applySettings(settings);','const css=document.createElement("style");css.textContent=styleText;document.head.append(css);\nview=new RollingView(stage);view.applySettings(settings);')
+html=html.replace('view=new RollingView(stage);view.applySettings(settings);applyLayout();','const css=document.createElement("style");css.textContent=styleText;document.head.append(css);\nview=new RollingView(stage);view.applySettings(settings);applyLayout();')
 (p/'desktop.html').write_text(html,encoding='utf8')
 print('Generated desktop.html',len(html),'chars')

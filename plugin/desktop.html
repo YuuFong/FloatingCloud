@@ -2,7 +2,7 @@
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;font-family:"Microsoft YaHei",sans-serif;color:white;user-select:none}
 #root{width:100%;height:100%;padding:0 10px;box-sizing:border-box;display:block;position:relative}
-#toolbar{position:absolute;left:50%;top:49px;transform:translate(-50%,9px);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;width:max-content;max-width:calc(100% - 24px);border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
+#toolbar{position:absolute;left:50%;top:var(--bar-top);transform:translate(-50%,9px);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;width:max-content;max-width:calc(100% - 24px);border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
 #root.controls-open #toolbar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 #root.is-locked #toolbar,#root.is-locked #mini-settings{display:none!important}
 #root.settings-open #toolbar{visibility:hidden;pointer-events:none}
@@ -17,21 +17,21 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 }
 #toolbar button{color:white;font:600 15px "Segoe UI Symbol","Microsoft YaHei",sans-serif;border:0;background:transparent;cursor:pointer;padding:5px 8px;border-radius:6px}
 #toolbar button:hover,#toolbar button:focus-visible{background:transparent;color:#aaccff;filter:drop-shadow(0 1px 3px #000b)}
-#resize-guide{position:absolute;top:92px;left:0;right:0;bottom:8px;background:rgba(16,20,30,.58);border:1px solid rgba(190,203,226,.38);border-radius:7px;box-sizing:border-box;opacity:0;pointer-events:none;transition:opacity 130ms ease;z-index:1}
+#resize-guide{position:absolute;top:var(--rows-top);left:0;right:0;bottom:8px;background:rgba(16,20,30,.58);border:1px solid rgba(190,203,226,.38);border-radius:7px;box-sizing:border-box;opacity:0;pointer-events:none;transition:opacity 130ms ease;z-index:1}
 #root.width-adjusting #resize-guide{opacity:1}
-#stage{z-index:2;width:100%;position:absolute;top:calc(60px + var(--fc-toolbar-gap,12px));left:0;right:0;min-height:0;overflow:hidden;box-sizing:border-box;background:transparent!important;border:0;margin:0 auto;opacity:1;transform:translateY(0)}
+#stage{z-index:2;width:100%;position:absolute;top:calc(var(--rows-top) - 32px);left:0;right:0;min-height:0;overflow:hidden;box-sizing:border-box;background:transparent!important;border:0;margin:0 auto;opacity:1;transform:translateY(0)}
 #stage .fc-track{top:32px}
 /* TBL's single text-shadow belongs to all rows; do not override its
    alpha-based primary/translation/secondary palette with FC's old filter. */
 #state{position:absolute;top:5px;left:15px;color:#afbdd5;font-size:11px;opacity:0;pointer-events:none;white-space:nowrap;text-overflow:ellipsis;max-width:95%;overflow:hidden}
 #root.controls-open #state{opacity:.85}
 #stage{cursor:grab}#stage:active{cursor:grabbing}
-#mini-settings{position:absolute;left:50%;top:46px;transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
+#mini-settings{position:absolute;left:50%;top:var(--bar-top);transform:translateX(-50%);border-radius:10px;padding:5px 8px;background:rgba(25,31,41,.94);display:none;z-index:101;white-space:nowrap;font-size:12px;gap:6px}
 #mini-settings.open{display:flex;align-items:center;gap:8px}
 #mini-settings button{background:transparent;color:white;border:0;border-radius:0;padding:3px 8px;cursor:pointer}
 /* The original + translation/next rows sit at 92..(92+2*pitch).
    Spectrum axis = midpoint between row centers, nudged 9px upward. */
-#spectrum{width:100%;position:absolute;top:calc(92px + var(--fc-line-pitch,53px) - 9px);
+#spectrum{width:100%;position:absolute;top:calc(var(--rows-top) + var(--fc-line-pitch,53px));
  left:0;right:0;height:100px;transform:translateY(calc(-50% + var(--fc-line-pitch,53px)));display:flex;visibility:hidden;
  align-items:center;justify-content:center;gap:var(--fc-spectrum-gap,3px);
  pointer-events:none;opacity:0}
@@ -50,6 +50,17 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
  border-radius:99px;transform-origin:center bottom;box-shadow:0 1px 3px rgba(0,0,0,.6);
  transition:background 280ms ease,opacity 260ms ease;opacity:.78}
 @media(prefers-reduced-motion:reduce){#spectrum span,#root.spectrum-entering.spectrum-entry-active #stage,#root.spectrum-entering.spectrum-entry-active #spectrum,#root.spectrum-exiting.spectrum-exit-active #stage,#root.spectrum-exiting.spectrum-exit-active #spectrum{transition:none}}
+#root #toolbar,#root #mini-settings{left:var(--bar-center)}
+#root #toolbar,#root #toolbar .fc-tools-left,#root #toolbar .fc-tools-right{gap:var(--icon-gap)}
+#root #toolbar button{font-size:var(--icon-size);height:var(--bar-size);padding:0 4px}
+#root.forceBar #toolbar{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#root.simulate #stage{visibility:visible;opacity:1;transform:none}
+#root.simulate #spectrum{display:none}
+.bounds{outline:1px solid orange;outline-offset:-1px}
+.webBounds{box-shadow:inset 0 0 0 3px #00ccffaa}
+.boxes .fc-line,.barBounds #toolbar{outline:1px dashed cyan}
+.boxes .fc-text-base{outline:1px solid pink}
+.hits #stage{background:linear-gradient(transparent 32px,#00ff8022 32px)!important}
 </style></head><body>
 <div id="root"><div id="toolbar"><div class="fc-tools-left"><button data-action="seekBack" title="后退0.5秒">−0.5s</button><button data-action="seekForward" title="前进0.5秒">+0.5s</button><button data-action="previous" title="上一曲">⏮</button></div><button data-action="toggle" id="play-pause" title="播放/暂停">Ⅱ</button><div class="fc-tools-right"><button data-action="next" title="下一曲">⏭</button><button id="gear" title="快速设置">⚙</button><button data-action="lock" title="锁定，鼠标穿透">♙</button><button data-action="close" title="关闭浮窗">✕</button></div></div><div id="mini-settings"><span>字号</span><button data-action="fontSmaller" title="减小字号">−</button><button data-action="fontLarger" title="增大字号">+</button><button data-action="refreshLyrics" title="重新获取当前歌词" aria-label="重新获取当前歌词">⟳</button></div><div id="resize-guide" aria-hidden="true"></div><div id="stage" class="fc-stage"></div><div id="spectrum" aria-label="系统音频频谱"></div><div id="state"></div></div>
 <script>
@@ -111,6 +122,22 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
       spectrum: darkText ? '#111827' : '#ffffff'
     };
   }
+  const layoutControls=[
+    ['barX','工具栏 X',0,-160,160],['barY','工具栏 Y',0,-40,24],
+    ['barGap','图标间距',4,0,16],['iconSize','图标大小',15,10,26],
+    ['toolbarGap','工具栏间距',18,0,36],['fontDelta','主次行字号差',5,0,12],
+    ['glowNear','近光半径',6,1,14],['glowFar','远光半径',12,2,24],
+    ['glowAlpha','近光透明度 %',68,0,100],['glowOuter','远光透明度 %',29,0,100],
+    ['glowMs','辉光过渡 ms',420,0,1600]
+  ];
+  const debugFlags={debug:'开发者调试模式',bounds:'窗口边界',webBounds:'WebView 边界',boxes:'行盒与文本',barBounds:'工具栏边界',hits:'命中区域',forceBar:'常显工具栏',forceUnlock:'常显解锁按钮',mockLock:'模拟锁定',forceGlow:'模拟副歌',simulate:'模拟逐词与滚动'};
+  function geometry(s){
+    const pitch=Math.ceil(Math.max(s.fontSize*1.08,s.fontSize*1.25+s.lineGap));
+    const size=Math.max(32,s.iconSize+10);
+    const top=Math.max(112,size+s.toolbarGap+44);
+    const bar=Math.min(top-size,Math.round(top+(pitch-s.fontSize)/2-size-s.toolbarGap+s.barY));
+    return {pitch,size,top,bar,height:top+2*pitch+6,delta:Math.min(s.fontDelta,s.fontSize-10)};
+  }
   function normalizeSettings(input) {
     const v = Object.assign({}, DEFAULTS, input && typeof input === 'object' ? input : {});
     const validFonts = FONT_OPTIONS.map(f => f.value);
@@ -124,7 +151,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
         ? v.foregroundMode : 'system',
       strokeWidth: clamp(number(v.strokeWidth, 1.4), 0, 5),
       shadow: clamp(number(v.shadow, 3), 0, 16),
-      lineGap: clamp(number(v.lineGap, 12), 0, 40),
+      lineGap: clamp(number(v.lineGap, 12), -8, 40),
+      ...Object.fromEntries(layoutControls.map(([k,,d,min,max])=>[k,clamp(number(v[k],d),min,max)])),
+      ...Object.fromEntries(Object.keys(debugFlags).map(k=>[k,v[k]===true])),
+      backdrop:['light','dark','gray','mixed'].includes(v.backdrop)?v.backdrop:'none',
       spectrumGap: clamp(number(v.spectrumGap, 3), 0, 14),
       spectrumBarWidth: clamp(number(v.spectrumBarWidth, 3), 1, 12),
       spectrumMode: ['auto','force-spectrum','lyrics-only'].includes(v.spectrumMode)
@@ -429,7 +459,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
       reset() { basePosition = 0; baseStamp = now(); playing = false; }
     };
   }
-  return { DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
+  return { geometry,layoutControls,debugFlags,DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
     attachTranslations, parseNcmLyrics, parseLyricsfile, parseLrclibRecord,
     isInstrumentalPlaceholder, isLyricCredit, isInstrumentalRecord, isNcmInstrumental, shouldDisplaySpectrum, resolveIndex, lineProgress, wordProgress, wordScanProgress, lyricProgress, restoreLyricSpacing, normalizeChorusIntervals, isChorusActive, createClock };
 });
@@ -963,26 +993,33 @@ const Core = window.FloatingCloudCore;
   .fc-track{position:absolute;top:32px;left:0;width:100%;transform:translate3d(0,0,0);will-change:transform}
   .fc-track.fc-no-anim,.fc-track.fc-no-anim .fc-line{transition:none!important;animation:none!important}
   /* Keep glyphs flat; a shadow on the row is inherited by every scan layer. */
-  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:center;text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:center center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
+  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:var(--fc-justify);text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:var(--fc-align) center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
   /* TBL original layer hierarchy: 90% primary × .98, 70% translated ×1,
      60% next × .72. No additional row opacity for translations. */
   .fc-line-primary{color:var(--fc-color);opacity:.98;transform:scale(1)}
-  .fc-line-translation{font-size:calc(var(--fc-font-size) - 5px);color:var(--fc-translation);opacity:1;transform:none}
+  .fc-line-translation{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-translation);opacity:1;transform:none}
   .fc-line-translation.fc-translation-placeholder{opacity:.55}
   .fc-line.fc-pair-leaving{opacity:.16;transform:scale(.978)}
   .fc-line-primary.fc-leaving{opacity:.16;transform:scale(.972)}
-  .fc-line-secondary{font-size:calc(var(--fc-font-size) - 5px);color:var(--fc-next);opacity:.72;transform:none}
+  .fc-line-secondary{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-next);opacity:.72;transform:none}
   .fc-line-secondary.fc-promoting{font-size:var(--fc-font-size);color:var(--fc-color);opacity:.98;transform:scale(1)}
   .fc-line-secondary.fc-incoming{opacity:0}
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
-  .fc-text-box{position:relative;display:block;max-width:calc(100% - 64px);padding:32px;margin:-32px auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fc-text-box{position:relative;display:block;max-width:calc(100% - 64px);padding:32px;margin:-32px 0;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
-  .fc-text-base{display:block;white-space:pre}
-  .fc-line-primary .fc-text-base,.fc-line-secondary.fc-promoting .fc-text-base,.fc-line-primary .fc-text-highlight,.fc-line-secondary.fc-promoting .fc-text-highlight{text-shadow:0 0 0 transparent,0 0 0 transparent;transition:text-shadow 420ms ease-in-out}
-  .fc-stage.fc-chorus-glow .fc-line-primary .fc-text-base,.fc-stage.fc-chorus-glow .fc-line-secondary.fc-promoting .fc-text-base,.fc-stage.fc-chorus-glow .fc-line-primary .fc-text-highlight,.fc-stage.fc-chorus-glow .fc-line-secondary.fc-promoting .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-glow-alpha)),0 0 var(--fc-glow-wide) rgba(var(--fc-glow-rgb),var(--fc-glow-far-alpha))}
-
+  .fc-text-base{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+  .fc-halo{position:absolute;inset:32px;white-space:pre;color:transparent;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,text-shadow var(--fc-fade) ease}
+  .fc-near{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-glow-alpha))}
+  .fc-far{text-shadow:0 0 var(--fc-glow-wide) rgba(var(--fc-glow-rgb),var(--fc-glow-far-alpha))}
+  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-halo{opacity:1}
+  .fc-text-highlight,.fc-text-feather{overflow:hidden;text-overflow:ellipsis}
+  .fc-text-box{isolation:isolate}
+  .fc-halo{z-index:-1}
+  .fc-line{box-sizing:border-box;padding:0 32px}
+  .fc-line .fc-text-box{max-width:100%;margin:-32px}
+  .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
      Without scanning enabled, retain the normal 90%-alpha primary color. */
@@ -1047,7 +1084,7 @@ const Core = window.FloatingCloudCore;
     }
     applySettings(s) {
       const old=this.settings;
-      const glowKeys=['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle'];
+      const glowKeys=['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
       const glowOnly=old && glowKeys.some(key=>old[key]!==s[key]) &&
         Object.keys(s).every(key=>glowKeys.includes(key)||old[key]===s[key]);
       this.settings = s;
@@ -1055,17 +1092,19 @@ const Core = window.FloatingCloudCore;
       if(glowOnly)return; // preserve live rows and an in-flight roll while editing glow
       this.pairMode = Boolean(s.showTranslation && this.lines.some(line=>String(line?.translation||'').trim()));
       // Use fixed row boxes: font difference is only a visual scale.
-      this.pitch = Math.ceil(s.fontSize * 1.35 + s.lineGap);
+      const layout=Core.geometry(s);this.pitch=layout.pitch;
       const v = this.stage.style;
       v.setProperty('--fc-pitch', this.pitch + 'px');
-      v.setProperty('--fc-toolbar-gap',s.lineGap+'px');
+      v.setProperty('--fc-toolbar-gap',s.toolbarGap+'px');
+      v.setProperty('--fc-delta',layout.delta+'px');
+      v.setProperty('--fc-justify',({left:'flex-start',right:'flex-end',center:'center'})[s.align]);
       v.setProperty('--fc-font-size', s.fontSize + 'px');
-      v.setProperty('--fc-secondary-scale',String((s.fontSize-5)/s.fontSize));
+      v.setProperty('--fc-secondary-scale',String((s.fontSize-layout.delta)/s.fontSize));
       v.setProperty('--fc-roll-ms',(300/s.animationSpeed)+'ms');
       v.setProperty('--fc-weight', String(s.fontWeight));
       // The lyric window is transparent: the WebView theme says nothing about
       // the desktop behind it. Keep the automatic foreground bright.
-      const palette=Core.lyricPalette(s.foregroundMode,false);
+      const palette=Core.lyricPalette(s.debug&&s.backdrop==='light'?'dark':s.foregroundMode,false);
       v.setProperty('--fc-color', palette.primary);
       v.setProperty('--fc-translation', palette.translation);
       v.setProperty('--fc-next', palette.secondary);
@@ -1085,20 +1124,22 @@ const Core = window.FloatingCloudCore;
     }
     applyGlowSettings(s) {
       const v=this.stage.style;
-      const radius={soft:6,standard:9}[s.chorusGlowStyle]||6;
+      const factor=s.chorusGlowStyle==='standard'?1.5:1;
+      const radius=s.glowNear*factor;
+      v.setProperty('--fc-fade',s.glowMs+'ms');
       const alpha=Math.min(.85,Math.sqrt(s.chorusGlowIntensity/100)*.85*
         ({soft:.8,standard:1}[s.chorusGlowStyle]||.8));
-      v.setProperty('--fc-glow-rgb',s.foregroundMode==='dark'?'17,24,39':'255,255,255');
+      v.setProperty('--fc-glow-rgb',(s.debug&&s.backdrop==='light'||s.foregroundMode==='dark')?'17,24,39':'255,255,255');
       v.setProperty('--fc-glow-blur',radius+'px');
-      v.setProperty('--fc-glow-wide',radius*2+'px');
-      v.setProperty('--fc-glow-alpha',String(alpha));
-      v.setProperty('--fc-glow-far-alpha',String(alpha*.42));
+      v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
+      v.setProperty('--fc-glow-alpha',String(alpha*s.glowAlpha/68));
+      v.setProperty('--fc-glow-far-alpha',String(alpha*s.glowOuter/68));
       if(!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0)
         this.setGlow(false);
     }
-    setLines(lines) {
+    setLines(lines, upgrading=false) {
       if (this.lines === lines) return;
-      this.setGlow(false);
+      if(!upgrading)this.setGlow(false);
       this.lines = Array.isArray(lines) ? lines : [];
       ++this.renderTrackId;
       this.cancelTransition(); this.index = null;
@@ -1128,7 +1169,10 @@ const Core = window.FloatingCloudCore;
         : String(line?.text|| (rowIndex===0?'暂无歌词':' '));
       box.append(el('span','fc-text-base',content));
       if(!translation)box.append(el('span','fc-text-highlight',content),el('span','fc-text-feather',content));
-      const words=line?.words||[];
+      if(!translation)for(const layer of ['near','far']){
+        const halo=el('span','fc-halo fc-'+layer,content);
+        halo.setAttribute?.('aria-hidden','true');box.append(halo);
+      }
       const timed=!translation&&Core.wordScanProgress(line,line?.time??0)!==null;
       this.scanRows[rowIndex]=translation?null:{mode:timed?'yrc':'lrc',node:box,lineIndex};
       r.append(box);
@@ -1192,7 +1236,7 @@ const Core = window.FloatingCloudCore;
       this.track.classList.remove('fc-no-anim');
       this.busy=false;
       const pending=this.pending;this.pending=null;
-      if(pending)this.update(pending.index,pending.progress,pending.timeMs);
+      if(pending)this.update(pending.index,pending.progress,pending.timeMs,pending.chorusActive);
     }
     frameAt(index, progress, timeMs) {
       const safe=Math.max(0,index);
@@ -1210,7 +1254,7 @@ const Core = window.FloatingCloudCore;
       };
     }
     update(index, progress, timeMs, chorusActive=false) {
-      this.setGlow(Boolean(chorusActive && this.settings?.chorusGlowEnabled &&
+      this.setGlow(Boolean((this.settings?.debug && this.settings.forceGlow) || chorusActive && this.settings?.chorusGlowEnabled &&
         this.settings?.enableWordScan && this.settings?.chorusGlowIntensity>0));
       this.stage.style.opacity='1'; this.lastPosition=timeMs;
       if (index<0) {index=0;progress=0;}
@@ -1221,7 +1265,7 @@ const Core = window.FloatingCloudCore;
         this.renderScan(progress,timeMs,this.scanRows[0]);return;
       }
       if (this.busy) {
-        this.pending={index,progress,timeMs};
+        this.pending={index,progress,timeMs,chorusActive};
         if(index===this.index+1) this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
         return;
       }
@@ -1301,6 +1345,21 @@ let spectrumPhase='lyrics',spectrumTimer=null,spectrumTicket=0,displayedSearchin
 const stage=document.getElementById('stage'), state=document.getElementById('state');
 const root=document.getElementById('root'),toolbar=document.getElementById('toolbar');
 function postAction(action){ try{window.chrome?.webview?.postMessage(action)}catch(e){console.warn(e)} }
+const sample=Core.parseYrc('[0,3000](0,1300,0)穿过 (1300,1700,0)清晨的风\n[3000,3000](0,1400,0)听见 (1400,1600,0)远方的海\n[6000,3000](0,1500,0)等一束 (1500,1500,0)微光');
+function applyLayout(){
+ const s=settings,g=Core.geometry(s),d=window.devicePixelRatio||1;
+ const x=Math.max(0,Math.min(innerWidth/2-12,205));
+ const center=innerWidth/2+Math.max(x-innerWidth/2,Math.min(innerWidth/2-x,s.barX));
+ const css=(k,v)=>root.style.setProperty('--'+k,v+'px');
+ css('rows-top',g.top);css('bar-top',g.bar);css('bar-center',center);css('bar-size',g.size);
+ css('icon-size',Math.min(s.iconSize,innerWidth/23));css('icon-gap',Math.min(s.barGap,Math.max(0,(innerWidth-285)/9)));
+ root.style.setProperty('--fc-line-pitch',g.pitch+'px');
+ for(const key of Object.keys(Core.debugFlags))root.classList.toggle(key,s.debug&&s[key]);
+
+ root.style.background=s.debug&&({light:'#eee',dark:'#161821',gray:'#808080',mixed:'linear-gradient(120deg,#111,#c45,#fff,#408)'}[s.backdrop])||'';
+ postAction('layout:'+[g.top,g.top+2*g.pitch,g.bar,center,g.size,g.height].map(n=>Math.round(n*d)).concat(+!!(s.debug&&s.forceUnlock),+!!(s.debug&&s.mockLock)).join(','));
+}
+window.addEventListener('resize',applyLayout);
 function hideControls(){
  clearTimeout(controlsTimer);controlsTimer=null;
  root.classList.remove('controls-open','settings-open');
@@ -1434,10 +1493,11 @@ function startSpectrumExit(){
 function receive(message){
   if (!message || typeof message !== 'object')return;
   switch(message.type){
-    case 'settings':settings=Core.normalizeSettings(message.payload);view.applySettings(settings);root.style.setProperty('--fc-line-pitch',Math.ceil(settings.fontSize*1.35+settings.lineGap)+'px');root.classList.toggle('width-adjusting',Boolean(message.payload?.widthGuide));root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);applySpectrumGeometry();break;
+    case 'settings':settings=Core.normalizeSettings(message.payload);view.applySettings(settings);applyLayout();root.classList.toggle('width-adjusting',Boolean(message.payload?.widthGuide));root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);applySpectrumGeometry();break;
     case 'lyrics':{
       const p=message.payload||{};
       if(p.trackKey===lastTrackKey&&lines.length&&p.lines===undefined)return;
+      const sameTrack=p.trackKey===lastTrackKey && !searching && !p.searching && !pureMusic && !p.pureMusic && lines.length;
       const wasSearching=searching;
       lastTrackKey=String(p.trackKey||'');
       searching=Boolean(p.searching);
@@ -1449,6 +1509,15 @@ function receive(message){
           ]
         : Array.isArray(p.lines)?p.lines.slice(0,300):[];
       pureMusic=Boolean(p.pureMusic)&&!searching;
+      const unchanged=p.revision!==undefined&&view.revision===p.revision;
+      view.revision=p.revision;
+      if(sameTrack && unchanged && !settings.simulate && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
+      if(sameTrack && spectrumPhase==='lyrics' && !swapTimer && lines.length){
+        if(view.busy){view.deferredLines=lines;break;}
+        view.setLines(lines,true);
+        const pos=clock.position(),idx=Core.resolveIndex(lines,pos);
+        view.update(idx,Core.lyricProgress(lines,idx,pos),pos,view.glowActive);break;
+      }
       if(pureMusic){
         if(spectrumPhase==='exiting')settleSpectrum();
         else if(spectrumPhase==='lyrics')startSpectrumEntry();
@@ -1477,7 +1546,7 @@ function receive(message){
 }
 window.chrome?.webview?.addEventListener('message',ev=>receive(ev.data));
 const css=document.createElement("style");css.textContent=styleText;document.head.append(css);
-view=new RollingView(stage);view.applySettings(settings);
+view=new RollingView(stage);view.applySettings(settings);applyLayout();
 window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change',()=>{
  view.applySettings(settings);
  root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);
@@ -1488,6 +1557,16 @@ if(!window.chrome?.webview){
  view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();setMessage('浏览器演示模式');
 }
 function raf(){
+ if(settings.debug&&settings.simulate){
+   const t=performance.now()%9000;
+   view.setLines(sample);view.update(Math.floor(t/3000),t%3000/3000,t,t<6000);
+   requestAnimationFrame(raf);return;
+ }
+ if(view.lines===sample)view.setLines(lines);
+ if(view.deferredLines&&!view.busy){
+   if(view.deferredLines===lines)view.setLines(lines,true);
+   view.deferredLines=null;
+ }
  const pos=searching?0:clock.position(),index=searching?0:Core.resolveIndex(lines,pos),progress=searching?0:Core.lyricProgress(lines,index,pos);
  const chorusActive=playStatus&&!searching&&!pureMusic&&
    Core.isChorusActive(chorusIntervals,pos-settings.offsetMs);

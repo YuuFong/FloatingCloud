@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.4.43';
+  const VERSION = '0.5.0-beta';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -44,7 +44,7 @@
   const notify = () => subscribers.forEach(fn => { try { fn(); } catch (e) { console.warn('[FloatingCloud] view update', e); } });
   const setSettings = (patch) => {
     const glowOnly=Object.keys(patch).length>0 && Object.keys(patch).every(key=>
-      ['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle'].includes(key));
+      ['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'].includes(key));
     const previewOnly=Object.keys(patch).length>0 && Object.keys(patch).every(key=>key==='enabled');
     const previousMode=settings.lyricsMode, previousFolders=settings.localLyricsFolders,
       previousGlow=Boolean(settings.chorusGlowEnabled && settings.chorusGlowIntensity>0);
@@ -143,7 +143,9 @@
       }} catch (_) { /* ignore */ }
       if (!diag.lyricRequests) { notify(); return; }
       if (!this.title) {this.error='缺少歌曲名称，无法匹配本地或在线歌词';notify();return;}
-      if (this.cache.has(key)) { const saved = this.cache.get(key); this.lines = saved.lines; this.kind = saved.kind;this.provider=saved.provider||'';this.pureMusic=Boolean(saved.pureMusic);this.chorusIntervals=saved.chorusIntervals||[];this.chorusLoaded=Boolean(saved.chorusLoaded);notify();if(settings.chorusGlowEnabled&&!this.chorusLoaded)this.requestChorus();return; }
+      const cacheId=JSON.stringify(["ncm-word-v3",key,settings.lyricsMode,settings.localLyricsFolders,typeof navigator!=="undefined"&&navigator.onLine===false,this.durationMs]);
+      this.cacheId=cacheId;
+      if (!this.forceNextLookup && this.cache.has(cacheId) && Date.now()-this.cache.get(cacheId).savedAt<3600000) { const saved = this.cache.get(this.cacheId); this.lines = saved.lines; this.kind = saved.kind;this.provider=saved.provider||'';this.pureMusic=Boolean(saved.pureMusic);this.chorusIntervals=saved.chorusIntervals||[];this.chorusLoaded=Boolean(saved.chorusLoaded);notify();if(settings.chorusGlowEnabled&&!this.chorusLoaded)this.requestChorus();return; }
       this.busy = true; notify();
       const timer = setTimeout(() => ctrl.abort(), 15500);
       let result=null, lastError='', autoOffline=false, helperResponded=false, chorusIntervals=[];
@@ -161,16 +163,16 @@
             const ncmRoot=NcmPath?.getDownloadDir(window)||'';
             const localFolders=[...new Set([ncmRoot,...manualFolders].filter(Boolean))].slice(0,12);
             const request={
-              TrackKey:key,Title:this.title,Artist:this.artist,Album:'',DurationMs:this.durationMs,
+              TrackKey:key,Title:this.title,Artist:this.artist,Album:String(song.albumName||song.album?.name||""),DurationMs:this.durationMs,
               Mode:settings.lyricsMode,LocalFolders:localFolders,OfflineHint:offlineHint,
               NcmId:Number.isSafeInteger(id)&&id>0?id:0,
               ChorusEnabled:false,ForceRefresh:this.forceNextLookup
             };
             this.forceNextLookup=false;
             if(nativeApi.call('floatingcloud.lyricsLookup',[JSON.stringify(request)])==='started') {
-              const limit=performance.now()+12500;
+              const limit=performance.now()+14700;
               while(!ctrl.signal.aborted && performance.now()<limit) {
-                await new Promise(resolve=>setTimeout(resolve,200));
+                await new Promise(resolve=>setTimeout(resolve,100));
                 if(this.generation!==generation || ctrl.signal.aborted)return;
                 const raw=nativeApi.call('floatingcloud.lyricsPoll',[]);
                 if(!raw)continue;
@@ -186,6 +188,10 @@
                 }
                 if(response.error==='offline-no-local-lyrics')autoOffline=true;
                 if(response.pureMusic) {this.pureMusic=true;break;}
+                if(response.error&&!response.lines?.length)this.error=({
+                  timeout:'歌词查询超时',network:'歌词服务连接失败',uncollected:'未收录同步歌词',
+                  'offline-no-local-lyrics':'未找到本地歌词'
+                })[response.error]||response.error;
                 if(Array.isArray(response.lines) && response.lines.length) {
                   const lines=response.lines.filter(l=>l&&Number.isFinite(l.time)&&typeof l.text==='string')
                     .map(l=>{
@@ -195,7 +201,12 @@
                         text:Core.restoreLyricSpacing(l.text,words),translation:String(l.translation||''),
                         words,kind:l.kind||'lrc'};
                     }).sort((a,b)=>a.time-b.time);
-                  if(lines.length){result={lines,kind:response.kind||'lrc',provider:response.provider||'TBL'};break;}
+                  if(lines.length){result={lines,kind:response.kind||'lrc',provider:response.provider||'TBL',provisional:Boolean(response.provisional||response.error)};
+                    if(response.provisional){
+                      this.lines=lines;this.provider=result.provider;this.kind=result.kind;notify();continue;
+                    }
+                    if(this.lines.length && result.kind==='lrc')result.lines=this.lines;
+                    break;}
                 }
                 break;
               }
@@ -206,7 +217,7 @@
         // No invented word times: a strict song/artist/duration match is required.
         // The renderer's LRCLIB fallback is only legal in an ONLINE mode.
         // No HTTP request whatsoever is issued in local-only/offline state.
-        const allowHttpFallback=!helperResponded && !autoOffline && settings.lyricsMode!=='local-only' &&
+        const allowHttpFallback=!diag.nativeLyrics && !helperResponded && !autoOffline && settings.lyricsMode!=='local-only' &&
           !(typeof navigator !== 'undefined' && navigator.onLine===false);
         if (allowHttpFallback && !result && !this.pureMusic &&
             this.title && this.artist && !ctrl.signal.aborted) {
@@ -242,9 +253,9 @@
         this.chorusIntervals=this.pureMusic?[]:chorusIntervals;
         if(result?.lines?.length) {
           this.lines=result.lines;this.kind=result.kind;this.provider=result.provider;this.pureMusic=false;
-          this.cache.set(key,{...result,chorusIntervals:this.chorusIntervals,chorusLoaded:this.chorusLoaded});
+          if(!result.provisional)this.cache.set(cacheId,{...result,savedAt:Date.now(),policy:"ncm-word-v3",chorusIntervals:this.chorusIntervals,chorusLoaded:this.chorusLoaded});
           if(this.cache.size>30) this.cache.delete(this.cache.keys().next().value);
-        } else if(!this.pureMusic) this.error = '未找到可信的同步歌词';
+        } else if(!this.pureMusic && !this.error) this.error = '未找到可信的同步歌词';
       } catch(e) {
         if(this.generation===generation) this.error=ctrl.signal.aborted?'歌词请求超时或切歌取消':'歌词获取失败：'+String(e.message||e);
       } finally {
@@ -286,8 +297,8 @@
           if(response.trackKey!==key)continue;
           this.chorusIntervals=Core.normalizeChorusIntervals(response.chorus,this.durationMs);
           this.chorusLoaded=true;
-          const cached=this.cache.get(key);
-          if(cached)this.cache.set(key,{...cached,chorusIntervals:this.chorusIntervals,chorusLoaded:true});
+          const cached=this.cache.get(this.cacheId);
+          if(cached)this.cache.set(this.cacheId,{...cached,chorusIntervals:this.chorusIntervals,chorusLoaded:true});
           notify();return;
         }
       }catch(e){console.warn('[FloatingCloud] chorus lookup',e);}
@@ -296,7 +307,7 @@
     refresh() {
       const song = this.api?.getCurrentSong?.();
       if (!song) { this.error = '没有可刷新的当前歌曲'; notify(); return; }
-      this.cache.delete(this.trackKey);
+      this.cache.delete(this.cacheId);
       this.forceNextLookup=true;
       this.trackKey = ''; // force new request without requiring a song change
       this.setTrack(song);
@@ -361,8 +372,8 @@
       if (!this.probe()) {this.message='native.dll 未加载';return false;}
       // Set dimensions BEFORE HWND creation: the saved x coordinate belongs
       // to the saved window width, not to a temporary 740px default.
-      const pitch=Math.ceil(settings.fontSize*1.35+settings.lineGap);
-      this.call('setInitialSize',[Math.round(settings.width)+','+(92+settings.lineGap+pitch*2+8)]);
+      const layout=Core.geometry(settings);
+      this.call('setInitialSize',[Math.round(settings.width)+','+layout.height]);
       const saved=plugin.getConfig('desktop-position-v1',null);
       if(saved && Number.isInteger(saved.x) && Number.isInteger(saved.y) &&
         Math.abs(saved.x)<=100000 && Math.abs(saved.y)<=100000)
@@ -396,8 +407,7 @@
       this.call('settings',[JSON.stringify({...s,widthGuide:this.widthAdjusting})]);
       if(glowOnly)return;
       this.call('width',[String(Math.round(s.width))]);
-      const pitch=Math.ceil(s.fontSize*1.35+s.lineGap);
-      this.call('height',[String(92+s.lineGap+pitch*2+8)]);
+      // WebView reports physical height with the rest of its DPI-scaled geometry.
     }
     tick() {
       if (!this.enabled)return;
@@ -428,7 +438,7 @@
       const song=live;
       // Searching and no lyrics are different states. No spectrum until
       // providers finish; do not gate the spectrum UI on playback status.
-      const searching=Boolean(song?.trackKey && song?.busy);
+      const searching=Boolean(song?.trackKey && song?.busy && !song?.lines?.length);
       // TBL helpers can return explicit IsPureMusic or only a timestamped
       // "纯音乐，请欣赏" placeholder. Respect both; manual mode is an escape
       // hatch when a third-party source assigns bogus lyrics to an instrumental.
@@ -444,11 +454,12 @@
       if (song?.lines!==this.sentLines || song?.trackKey!==this.sentTrack ||
           song?.chorusIntervals!==this.sentChorus ||
           shouldSpectrum!==this.sentPureMusic || searching!==this.sentSearching) {
+        if(this.sentLines!==song?.lines)this.lineRevision=(this.lineRevision||0)+1;
         this.sentLines=song?.lines;this.sentTrack=song?.trackKey;this.sentChorus=song?.chorusIntervals;
         this.sentPureMusic=shouldSpectrum;this.sentSearching=searching;
         this.call('lyrics',[JSON.stringify({
           trackKey:song?.trackKey||'',title:song?.title||'',artist:song?.artist||'',
-          lines:song?.lines||[],pureMusic:shouldSpectrum,searching,
+          revision:this.lineRevision,lines:song?.lines||[],pureMusic:shouldSpectrum,searching,
           chorus:song?.chorusIntervals||[],durationMs:song?.durationMs||0
         })]);
       }
@@ -481,26 +492,33 @@
   .fc-track{position:absolute;top:32px;left:0;width:100%;transform:translate3d(0,0,0);will-change:transform}
   .fc-track.fc-no-anim,.fc-track.fc-no-anim .fc-line{transition:none!important;animation:none!important}
   /* Keep glyphs flat; a shadow on the row is inherited by every scan layer. */
-  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:center;text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:center center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
+  .fc-line{height:var(--fc-pitch);display:flex;align-items:center;justify-content:var(--fc-justify);text-align:var(--fc-align);overflow:visible;white-space:nowrap;font-size:var(--fc-font-size);font-weight:var(--fc-weight);line-height:1.25;-webkit-text-stroke:0 transparent;transform-origin:var(--fc-align) center;transition:transform var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),opacity var(--fc-roll-ms,300ms) cubic-bezier(0.22,0.72,0.24,1),color var(--fc-roll-ms,300ms) ease}
   /* TBL original layer hierarchy: 90% primary × .98, 70% translated ×1,
      60% next × .72. No additional row opacity for translations. */
   .fc-line-primary{color:var(--fc-color);opacity:.98;transform:scale(1)}
-  .fc-line-translation{font-size:calc(var(--fc-font-size) - 5px);color:var(--fc-translation);opacity:1;transform:none}
+  .fc-line-translation{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-translation);opacity:1;transform:none}
   .fc-line-translation.fc-translation-placeholder{opacity:.55}
   .fc-line.fc-pair-leaving{opacity:.16;transform:scale(.978)}
   .fc-line-primary.fc-leaving{opacity:.16;transform:scale(.972)}
-  .fc-line-secondary{font-size:calc(var(--fc-font-size) - 5px);color:var(--fc-next);opacity:.72;transform:none}
+  .fc-line-secondary{font-size:calc(var(--fc-font-size) - var(--fc-delta));color:var(--fc-next);opacity:.72;transform:none}
   .fc-line-secondary.fc-promoting{font-size:var(--fc-font-size);color:var(--fc-color);opacity:.98;transform:scale(1)}
   .fc-line-secondary.fc-incoming{opacity:0}
   /* Keep the glow's blur inside the clipping box. Negative margins preserve
      the glyph position; the stage still clips the offscreen rolling rows. */
-  .fc-text-box{position:relative;display:block;max-width:calc(100% - 64px);padding:32px;margin:-32px auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fc-text-box{position:relative;display:block;max-width:calc(100% - 64px);padding:32px;margin:-32px 0;min-width:0;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
-  .fc-text-base{display:block;white-space:pre}
-  .fc-line-primary .fc-text-base,.fc-line-secondary.fc-promoting .fc-text-base,.fc-line-primary .fc-text-highlight,.fc-line-secondary.fc-promoting .fc-text-highlight{text-shadow:0 0 0 transparent,0 0 0 transparent;transition:text-shadow 420ms ease-in-out}
-  .fc-stage.fc-chorus-glow .fc-line-primary .fc-text-base,.fc-stage.fc-chorus-glow .fc-line-secondary.fc-promoting .fc-text-base,.fc-stage.fc-chorus-glow .fc-line-primary .fc-text-highlight,.fc-stage.fc-chorus-glow .fc-line-secondary.fc-promoting .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-glow-alpha)),0 0 var(--fc-glow-wide) rgba(var(--fc-glow-rgb),var(--fc-glow-far-alpha))}
-
+  .fc-text-base{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+  .fc-halo{position:absolute;inset:32px;white-space:pre;color:transparent;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,text-shadow var(--fc-fade) ease}
+  .fc-near{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-glow-alpha))}
+  .fc-far{text-shadow:0 0 var(--fc-glow-wide) rgba(var(--fc-glow-rgb),var(--fc-glow-far-alpha))}
+  .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-halo{opacity:1}
+  .fc-text-highlight,.fc-text-feather{overflow:hidden;text-overflow:ellipsis}
+  .fc-text-box{isolation:isolate}
+  .fc-halo{z-index:-1}
+  .fc-line{box-sizing:border-box;padding:0 32px}
+  .fc-line .fc-text-box{max-width:100%;margin:-32px}
+  .fc-text-base{position:relative}
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
      Without scanning enabled, retain the normal 90%-alpha primary color. */
@@ -565,7 +583,7 @@
     }
     applySettings(s) {
       const old=this.settings;
-      const glowKeys=['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle'];
+      const glowKeys=['chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'];
       const glowOnly=old && glowKeys.some(key=>old[key]!==s[key]) &&
         Object.keys(s).every(key=>glowKeys.includes(key)||old[key]===s[key]);
       this.settings = s;
@@ -573,17 +591,19 @@
       if(glowOnly)return; // preserve live rows and an in-flight roll while editing glow
       this.pairMode = Boolean(s.showTranslation && this.lines.some(line=>String(line?.translation||'').trim()));
       // Use fixed row boxes: font difference is only a visual scale.
-      this.pitch = Math.ceil(s.fontSize * 1.35 + s.lineGap);
+      const layout=Core.geometry(s);this.pitch=layout.pitch;
       const v = this.stage.style;
       v.setProperty('--fc-pitch', this.pitch + 'px');
-      v.setProperty('--fc-toolbar-gap',s.lineGap+'px');
+      v.setProperty('--fc-toolbar-gap',s.toolbarGap+'px');
+      v.setProperty('--fc-delta',layout.delta+'px');
+      v.setProperty('--fc-justify',({left:'flex-start',right:'flex-end',center:'center'})[s.align]);
       v.setProperty('--fc-font-size', s.fontSize + 'px');
-      v.setProperty('--fc-secondary-scale',String((s.fontSize-5)/s.fontSize));
+      v.setProperty('--fc-secondary-scale',String((s.fontSize-layout.delta)/s.fontSize));
       v.setProperty('--fc-roll-ms',(300/s.animationSpeed)+'ms');
       v.setProperty('--fc-weight', String(s.fontWeight));
       // The lyric window is transparent: the WebView theme says nothing about
       // the desktop behind it. Keep the automatic foreground bright.
-      const palette=Core.lyricPalette(s.foregroundMode,false);
+      const palette=Core.lyricPalette(s.debug&&s.backdrop==='light'?'dark':s.foregroundMode,false);
       v.setProperty('--fc-color', palette.primary);
       v.setProperty('--fc-translation', palette.translation);
       v.setProperty('--fc-next', palette.secondary);
@@ -603,20 +623,22 @@
     }
     applyGlowSettings(s) {
       const v=this.stage.style;
-      const radius={soft:6,standard:9}[s.chorusGlowStyle]||6;
+      const factor=s.chorusGlowStyle==='standard'?1.5:1;
+      const radius=s.glowNear*factor;
+      v.setProperty('--fc-fade',s.glowMs+'ms');
       const alpha=Math.min(.85,Math.sqrt(s.chorusGlowIntensity/100)*.85*
         ({soft:.8,standard:1}[s.chorusGlowStyle]||.8));
-      v.setProperty('--fc-glow-rgb',s.foregroundMode==='dark'?'17,24,39':'255,255,255');
+      v.setProperty('--fc-glow-rgb',(s.debug&&s.backdrop==='light'||s.foregroundMode==='dark')?'17,24,39':'255,255,255');
       v.setProperty('--fc-glow-blur',radius+'px');
-      v.setProperty('--fc-glow-wide',radius*2+'px');
-      v.setProperty('--fc-glow-alpha',String(alpha));
-      v.setProperty('--fc-glow-far-alpha',String(alpha*.42));
+      v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
+      v.setProperty('--fc-glow-alpha',String(alpha*s.glowAlpha/68));
+      v.setProperty('--fc-glow-far-alpha',String(alpha*s.glowOuter/68));
       if(!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0)
         this.setGlow(false);
     }
-    setLines(lines) {
+    setLines(lines, upgrading=false) {
       if (this.lines === lines) return;
-      this.setGlow(false);
+      if(!upgrading)this.setGlow(false);
       this.lines = Array.isArray(lines) ? lines : [];
       ++this.renderTrackId;
       this.cancelTransition(); this.index = null;
@@ -646,7 +668,10 @@
         : String(line?.text|| (rowIndex===0?'暂无歌词':' '));
       box.append(el('span','fc-text-base',content));
       if(!translation)box.append(el('span','fc-text-highlight',content),el('span','fc-text-feather',content));
-      const words=line?.words||[];
+      if(!translation)for(const layer of ['near','far']){
+        const halo=el('span','fc-halo fc-'+layer,content);
+        halo.setAttribute?.('aria-hidden','true');box.append(halo);
+      }
       const timed=!translation&&Core.wordScanProgress(line,line?.time??0)!==null;
       this.scanRows[rowIndex]=translation?null:{mode:timed?'yrc':'lrc',node:box,lineIndex};
       r.append(box);
@@ -710,7 +735,7 @@
       this.track.classList.remove('fc-no-anim');
       this.busy=false;
       const pending=this.pending;this.pending=null;
-      if(pending)this.update(pending.index,pending.progress,pending.timeMs);
+      if(pending)this.update(pending.index,pending.progress,pending.timeMs,pending.chorusActive);
     }
     frameAt(index, progress, timeMs) {
       const safe=Math.max(0,index);
@@ -728,7 +753,7 @@
       };
     }
     update(index, progress, timeMs, chorusActive=false) {
-      this.setGlow(Boolean(chorusActive && this.settings?.chorusGlowEnabled &&
+      this.setGlow(Boolean((this.settings?.debug && this.settings.forceGlow) || chorusActive && this.settings?.chorusGlowEnabled &&
         this.settings?.enableWordScan && this.settings?.chorusGlowIntensity>0));
       this.stage.style.opacity='1'; this.lastPosition=timeMs;
       if (index<0) {index=0;progress=0;}
@@ -739,7 +764,7 @@
         this.renderScan(progress,timeMs,this.scanRows[0]);return;
       }
       if (this.busy) {
-        this.pending={index,progress,timeMs};
+        this.pending={index,progress,timeMs,chorusActive};
         if(index===this.index+1) this.renderScan(progress,timeMs,this.scanRows[this.pairMode?2:1]);
         return;
       }
@@ -817,7 +842,7 @@
     const style = el('style'); style.textContent = styleText; panel.append(style);
     panel.append(el('h2', '', `FloatingCloud · 歌词显示 v${VERSION}`));
     const advanced=el('details','fc-advanced');
-    advanced.append(el('summary','','诊断与兼容选项'));
+    advanced.append(el('summary','','高级设置 · 布局调试器与诊断'));
     const diagLabel=el('label','fc-control');
     diagLabel.append(el('span','','诊断模式（修改后重启网易云生效）'));
     const diagSelect=el('select');
@@ -966,7 +991,7 @@
       ['align','对齐方式','select',['left','center','right']],
       ['width','显示宽度','range',300,1200,10],
       ['__section','滚动与同步','控制行距、切换速度和歌词时间轴'],
-      ['lineGap','行间距','range',0,40,1],
+      ['lineGap','行间距','range',-8,40,1],
       ['offsetMs','歌词时间偏移（ms）','range',-5000,5000,50],
       ['animationSpeed','动画速度倍率','range',.5,2,.1],
       ['enableWordScan','启用逐词或逐行高亮','checkbox'],
@@ -987,8 +1012,32 @@
         {value:'soft',label:'轻柔'},{value:'standard',label:'标准'}
       ]]
     );
+    configs.push(['__debug'],...Object.entries(Core.debugFlags).map(([k,label])=>[k,label,'checkbox']),
+      ...Core.layoutControls.map(([k,label,,min,max])=>[k,label,'range',min,max,1]),
+      ['backdrop','调试背景','select',['none','light','dark','gray','mixed']]);
+    const debugGrid=el('div','fc-form-grid');
+    advanced.append(el('h3','','布局调试器'),debugGrid);
+    const keys=[...Object.keys(Core.debugFlags),...Core.layoutControls.map(x=>x[0]),'backdrop','fontSize','lineGap','width','align','chorusGlowStyle'];
+    const json=el('textarea','');json.placeholder='布局 JSON';advanced.append(json);
+    const report=el('span','fc-mini');
+    for(const action of ['导出','复制 JSON','导入','恢复默认']){
+      const btn=el('button','fc-btn',action);btn.type='button';advanced.append(btn);
+      btn.onclick=async()=>{try{
+        const pick=obj=>Object.fromEntries(keys.filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
+        if(action==='导入'||action==='恢复默认'){
+          setSettings(pick(action==='导入'?JSON.parse(json.value):Core.normalizeSettings({})));
+          inputs.forEach(fn=>fn());
+        }else{
+          json.value=JSON.stringify(pick(settings),null,2);
+          if(action==='复制 JSON'){json.select();await navigator.clipboard.writeText(json.value);}
+        }
+        report.textContent='已完成';
+      }catch{report.textContent='请检查 JSON 或手动复制文本';}};
+    }
+    advanced.append(report);
     let grid=null;
     for (const [key, caption, type, a, b, step] of configs) {
+      if(key==='__debug'){grid=debugGrid;continue;}
       if(key==='__section'){
         const section=el('section','fc-settings-section');
         section.append(el('h3','fc-group-heading',caption),el('p','fc-section-desc',type));
@@ -1126,7 +1175,7 @@
         : Core.isChorusActive([{startMs:3500,endMs:7000}],(time-demoOrigin)%14000);
       rolling.update(idx, progress, ms, glowActive);
       status.textContent = showingReal
-        ? (!song?.api ? '未连接 InfLink-rs：缺少可靠播放时间轴' : song.busy ? `正在获取歌词：${song.title}` : song.error || `正在播放：${song.title || '未知歌曲'} · ${song.provider || '未知来源'} · ${(song.kind === 'yrc' || song.kind === 'lyricsfile') ? '逐词计时' : 'LRC 行级计时'}`)
+        ? (!song?.api ? '未连接 InfLink-rs：缺少可靠播放时间轴' : song.busy ? `正在获取歌词：${song.title}` : song.error || `正在播放：${song.title || '未知歌曲'} · ${song.provider || '未知来源'} · ${(song.kind === 'timed' || song.kind === 'yrc' || song.kind === 'lyricsfile') ? '逐词计时' : 'LRC 行级计时'}`)
         : 'YRC 逐词动画演示 · 14 秒循环，无需播放歌曲';
       raf = requestAnimationFrame(drawFrame);
     };

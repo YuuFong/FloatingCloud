@@ -74,6 +74,22 @@ POINT dragWindowOrigin{};
 bool visible = false;
 bool webReady = false;
 int width = 740;
+int lyricTop=112,lyricBottom=212,barTop=71,barCenter=370,barSize=32;
+bool forceUnlock=false,mockLock=false;
+HHOOK clickHook=nullptr;
+constexpr UINT clickMessage=WM_APP+250;
+LRESULT CALLBACK observeClick(int code,WPARAM wp,LPARAM lp){
+    if(code==HC_ACTION && wp==WM_LBUTTONDOWN){
+        auto pt=reinterpret_cast<MSLLHOOKSTRUCT*>(lp)->pt;
+        if(auto target=hwnd.load())PostMessageW(target,clickMessage,pt.x,pt.y);
+    }
+    return CallNextHookEx(nullptr,code,wp,lp);
+}
+void observeLock(){
+    if((locked||mockLock)&&!clickHook)
+        clickHook=SetWindowsHookExW(WH_MOUSE_LL,observeClick,module,0);
+    if(!(locked||mockLock)&&clickHook){UnhookWindowsHookEx(clickHook);clickHook=nullptr;}
+}
 int height = 206; // dynamically adjusted from two-row metrics
 std::string latestSettings = "{}";
 std::string latestLyrics = "{}";
@@ -115,7 +131,7 @@ void sendToWeb(const char* type, const std::string& payload) {
 // That moved a perfectly usable lyric surface near the screen edge and
 // appeared as a mysterious "position drift". Rescue only off-screen lyrics.
 POINT visiblePosition(int x, int y) {
-    constexpr int kLyricsTop=92, kLyricsBottomMargin=8;
+    const int kLyricsTop=lyricTop, kLyricsBottomMargin=8;
     constexpr int kVisibleWidth=64, kVisibleHeight=16;
     RECT lyricRect{x,y+kLyricsTop,x+width,y+height-kLyricsBottomMargin};
     HMONITOR monitor=MonitorFromRect(&lyricRect,MONITOR_DEFAULTTONEAREST);
@@ -173,18 +189,16 @@ void hideUnlockButton() {
 // A locked overlay is mouse-transparent and does not receive WM_MOUSEMOVE.
 // Poll global cursor position instead. Hover is a duration INSIDE the lyric
 // window, not a requirement to hold the mouse perfectly still for one second.
-void checkLockedHover() {
+void checkLockedHover(bool clicked=false) {
     HWND main=hwnd.load();
-    if(!main || !locked || !visible || !IsWindowVisible(main)){
+    if(!main || (!locked&&!mockLock&&!forceUnlock) || !visible || !IsWindowVisible(main)){
         hideUnlockButton();return;
     }
     POINT point{};
     RECT lyricArea{};
     if(!GetCursorPos(&point) || !GetWindowRect(main,&lyricArea))return;
-    // Only the two actual lyric lines (below the 92px header) start
-    // the hover timer. The blank toolbar region must NOT trigger unlocking.
-    lyricArea.top=std::min(lyricArea.bottom,lyricArea.top+92);
-    lyricArea.bottom=std::max(lyricArea.top,lyricArea.bottom-8);
+    lyricArea.bottom=lyricArea.top+lyricBottom;
+    lyricArea.top+=lyricTop;
     RECT popupArea{};
     const bool popupVisible=unlockButton && IsWindowVisible(unlockButton);
     if(popupVisible) GetWindowRect(unlockButton,&popupArea);
@@ -198,25 +212,23 @@ void checkLockedHover() {
         bridge.bottom=std::max(bridge.bottom,lyricArea.top+2);
     }
     const bool travellingToIcon=popupVisible && PtInRect(&bridge,point);
-    if(!withinLyrics && !withinPopup && !travellingToIcon) {hideUnlockButton();return;}
+    if(!clicked && !forceUnlock && !withinLyrics && !withinPopup && !travellingToIcon) {hideUnlockButton();return;}
     if(popupVisible)return; // Never reset the timer while moving to the button.
     const ULONGLONG now=GetTickCount64();
-    if(!hoveredSince){hoveredSince=now;return;}
-    if(now-hoveredSince<800 || !unlockButton)return;
-    // Match the toolbar: #toolbar is positioned at top:49px relative to
-    // the lyric window, and its transparent buttons are 30–32px tall.
-    const int buttonWidth=32,buttonHeight=32;
+    if(!hoveredSince)hoveredSince=now;
+    if((!forceUnlock && !clicked && now-hoveredSince<800) || !unlockButton)return;
+    const int buttonWidth=barSize,buttonHeight=barSize;
     RECT owner{};
     if(!GetWindowRect(main,&owner))return;
-    const int x=owner.left+(owner.right-owner.left-buttonWidth)/2;
-    const int y=owner.top+49;
+    const int x=owner.left+barCenter-barSize/2;
+    const int y=owner.top+barTop;
     // A fully transparent icon-only popup stays clickable. No rectangle
     // or dark background appears behind the same ♙ symbol as the toolbar.
     SetWindowPos(unlockButton,HWND_TOPMOST,x,y,buttonWidth,buttonHeight,
         SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
 void setLock(bool lock) {
-    locked = lock;
+    locked = lock;observeLock();
     HWND window=hwnd.load();
     if (!window) return;
     LONG_PTR style=GetWindowLongPtrW(window,GWL_EXSTYLE);
@@ -224,12 +236,12 @@ void setLock(bool lock) {
     // top-level window is required to let clicks reach other processes.
     // Keep WS_EX_NOREDIRECTIONBITMAP for the DirectComposition visual tree;
     // the layered+composition combination must be verified on the target OS.
-    if (lock) { controlsVisible=false; settingsPopupOpen=false; lyricPointerDown=false; }
+    if (lock||mockLock) { controlsVisible=false; settingsPopupOpen=false; lyricPointerDown=false; }
     hideUnlockButton();
-    if (lock) style |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    if (lock||mockLock) style |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
     else style &= ~(static_cast<LONG_PTR>(WS_EX_TRANSPARENT) | WS_EX_LAYERED);
     SetWindowLongPtrW(window,GWL_EXSTYLE,style);
-    if(lock) SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
+    if(lock||mockLock) SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
     SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_FRAMECHANGED);
     sendToWeb("locked",lock?"true":"false");
 }
@@ -264,7 +276,7 @@ LRESULT CALLBACK unlockProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             DeleteObject(clear);
             SetBkMode(dc,TRANSPARENT);
             SetTextColor(dc,RGB(240,245,255));
-            HFONT font=CreateFontW(-23,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
+            HFONT font=CreateFontW(-MulDiv(rect.bottom,23,32),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
                 DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,
                 CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI Symbol");
             auto old=SelectObject(dc,font);
@@ -289,7 +301,17 @@ void webReceived(ICoreWebView2WebMessageReceivedEventArgs* args) {
     if (FAILED(args->TryGetWebMessageAsString(&str))||!str) return;
     std::wstring cmd(str);
     CoTaskMemFree(str);
-    if (cmd==L"controlsOpen") controlsVisible=true;
+    if(cmd.rfind(L"layout:",0)==0){
+        int t,b,y,x,size,full,force,mock;
+        if(swscanf_s(cmd.c_str(),L"layout:%d,%d,%d,%d,%d,%d,%d,%d",&t,&b,&y,&x,&size,&full,&force,&mock)==8 &&
+           t>0 && b>t && full>=b && full<=2000 && size>0 && size<=256){
+            lyricTop=t;lyricBottom=b;barTop=y;barCenter=x;barSize=size;
+            forceUnlock=force!=0;if(mockLock!=(mock!=0)){mockLock=mock!=0;setLock(locked);}
+            hideUnlockButton();PostMessageW(hwnd.load(),kHeight,full,0);
+            checkLockedHover();
+        }
+    }
+    else if (cmd==L"controlsOpen") controlsVisible=true;
     else if (cmd==L"controlsClosed") {controlsVisible=false;settingsPopupOpen=false;}
     else if (cmd==L"settingsOpen") settingsPopupOpen=true;
     else if (cmd==L"settingsClosed") settingsPopupOpen=false;
@@ -398,6 +420,13 @@ void forwardMouse(UINT msg, WPARAM wp, LPARAM lp) {
 }
 LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     switch(msg) {
+        case clickMessage:{
+            POINT pt{static_cast<LONG>(wp),static_cast<LONG>(lp)};
+            ScreenToClient(h,&pt);
+            if((locked||mockLock)&&pt.x>=0&&pt.x<width&&pt.y>=lyricTop&&pt.y<lyricBottom)
+                checkLockedHover(true);
+            return 0;
+        }
         case WM_TIMER:
             if(wp==kHoverCheckTimer){checkLockedHover();return 0;}
             if(wp==kSpectrumUpdateTimer){
@@ -409,18 +438,18 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             }
             break;
         case WM_NCHITTEST: {
-            if(locked) return HTTRANSPARENT;
+            if(locked||mockLock) return HTTRANSPARENT;
             POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(h,&p);
             // Always HTCLIENT when unlocked; lyrics are draggable via capture,
             // while top-row buttons remain clickable in CompositionController.
             return HTCLIENT;
         }
         case WM_LBUTTONDOWN: {
-            if(locked) return 0;
+            if(locked||mockLock) return 0;
             POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
             // 0..64px is reserved for the toolbar / optional information.
             // Drag only on the actual lyric area; never consume toolbar clicks.
-            if (p.y >= 92 && p.y < height) {
+            if (p.y >= lyricTop && p.y < lyricBottom) {
                 lyricPointerDown=true;lyricDidDrag=false;
                 GetCursorPos(&dragStartScreen);
                 RECT wr{};GetWindowRect(h,&wr);
@@ -512,7 +541,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         }
         case kHeight: {
-            const int requestedHeight=std::clamp(static_cast<int>(wp),110,400);
+            const int requestedHeight=std::clamp(static_cast<int>(wp),110,2000);
             if(height==requestedHeight)return 0;
             height=requestedHeight;
             // Preserve the actual on-screen origin even when font/line gap
@@ -534,6 +563,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         case kShutdown:case WM_CLOSE:
             closeWeb();DestroyWindow(h);return 0;
         case WM_DESTROY:
+            if(clickHook){UnhookWindowsHookEx(clickHook);clickHook=nullptr;}
             KillTimer(h,kHoverCheckTimer);
             KillTimer(h,kSpectrumUpdateTimer);
             if(unlockButton){DestroyWindow(unlockButton);unlockButton=nullptr;}
@@ -550,7 +580,7 @@ DWORD WINAPI windowThread(LPVOID) {
     wc.hCursor=LoadCursor(nullptr,IDC_ARROW);
     RegisterClassExW(&wc);
     width=std::clamp(initialWidth.load(),300,1200);
-    height=std::clamp(initialHeight.load(),110,400);
+    height=std::clamp(initialHeight.load(),110,2000);
     int screenW=GetSystemMetrics(SM_CXSCREEN), screenH=GetSystemMetrics(SM_CYSCREEN);
     // Construct the HWND at the *saved* coordinate before WebView2 exists.
     // No visible window can ever appear briefly at a default position.
