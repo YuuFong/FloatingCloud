@@ -181,6 +181,9 @@ test('Lyricsfile missing word end_ms derives next start or line end',()=>{
 test('local lyric lookup mode migration and path settings',()=>{
   const defaults=C.normalizeSettings({});
   assert.equal(defaults.lyricsMode,'online-first');
+  assert.equal(defaults.lyricsPriority,'word');
+  assert.equal(C.normalizeSettings({lyricsPriority:'netease'}).lyricsPriority,'netease');
+  assert.equal(C.normalizeSettings({lyricsPriority:'invalid'}).lyricsPriority,'word');
   assert.equal(defaults.localLyricsFolders,'');
   const local=C.normalizeSettings({lyricsMode:'local-only',
     localLyricsFolders:'D:\\Music;E:\\Songs'});

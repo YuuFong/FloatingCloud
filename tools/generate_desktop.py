@@ -17,7 +17,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar{position:absolute;left:50%;top:var(--bar-top);transform:translate(-50%,9px);display:flex;align-items:center;gap:4px;width:max-content;max-width:100%;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
 #root.controls-open #toolbar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 #root.is-locked #toolbar{visibility:hidden!important;pointer-events:none!important}
-#toolbar button{position:relative;overflow:hidden}
+#toolbar button{position:relative;overflow:hidden;filter:drop-shadow(0 0 1px #000b) drop-shadow(0 1px 2px #0008)}
 #gear svg{transition:transform .28s cubic-bezier(.2,.8,.3,1)}
 .settings-open #gear svg{transform:rotate(90deg)}
 #toolbar button[data-quick] svg{transition:transform .22s ease,opacity .18s ease}

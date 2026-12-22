@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.7';
+  const VERSION = '0.5.8-beta.1';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -46,14 +46,14 @@
     const glowOnly=Object.keys(patch).length>0 && Object.keys(patch).every(key=>
       ['glowMode','chorusGlowEnabled','chorusGlowIntensity','chorusGlowStyle','glowNear','glowFar','glowAlpha','glowOuter','glowMs'].includes(key));
     const previewOnly=Object.keys(patch).length>0 && Object.keys(patch).every(key=>key==='enabled');
-    const previousMode=settings.lyricsMode, previousFolders=settings.localLyricsFolders,
+    const previousPriority=settings.lyricsPriority, previousMode=settings.lyricsMode, previousFolders=settings.localLyricsFolders,
       previousGlow=Boolean(settings.chorusGlowEnabled && settings.chorusGlowIntensity>0);
     settings = Core.normalizeSettings({ ...settings, ...patch });
     plugin.setConfig(KEY, settings);
     notify();
     // A future native window host may subscribe to these settings explicitly.
     try { if(!previewOnly)desktop?.applySettings(settings,glowOnly); } catch (e) { console.warn(e); }
-    if(previousMode!==settings.lyricsMode ||
+    if(previousPriority!==settings.lyricsPriority || previousMode!==settings.lyricsMode ||
        previousFolders!==settings.localLyricsFolders) live?.refresh();
     else if(previousGlow!==Boolean(settings.chorusGlowEnabled && settings.chorusGlowIntensity>0) &&
             settings.chorusGlowEnabled && settings.chorusGlowIntensity>0)
@@ -147,7 +147,7 @@
       }} catch (_) { /* ignore */ }
       if (!diag.lyricRequests) { notify(); return; }
       if (!this.title) {this.error='缺少歌曲名称，无法匹配本地或在线歌词';notify();return;}
-      const cacheId=JSON.stringify(["ncm-word-v3",key,settings.lyricsMode,settings.localLyricsFolders,typeof navigator!=="undefined"&&navigator.onLine===false,this.durationMs]);
+      const cacheId=JSON.stringify(["ncm-word-v3",key,settings.lyricsPriority,settings.lyricsMode,settings.localLyricsFolders,typeof navigator!=="undefined"&&navigator.onLine===false,this.durationMs]);
       this.cacheId=cacheId;
       if (!this.forceNextLookup && this.cache.has(cacheId) && Date.now()-this.cache.get(cacheId).savedAt<3600000) { const saved = this.cache.get(this.cacheId); this.lines = saved.lines; this.kind = saved.kind;this.provider=saved.provider||'';this.pureMusic=Boolean(saved.pureMusic);this.chorusIntervals=saved.chorusIntervals||[];this.chorusLoaded=Boolean(saved.chorusLoaded);notify();if(settings.chorusGlowEnabled&&!this.chorusLoaded)this.requestChorus();return; }
       this.busy = true; notify();
@@ -168,7 +168,7 @@
             const localFolders=[...new Set([ncmRoot,...manualFolders].filter(Boolean))].slice(0,12);
             const request={
               TrackKey:key,Title:this.title,Artist:this.artist,Album:String(song.albumName||song.album?.name||""),DurationMs:this.durationMs,
-              Mode:settings.lyricsMode,LocalFolders:localFolders,OfflineHint:offlineHint,
+              PreferNetease:settings.lyricsPriority==="netease",Mode:settings.lyricsMode,LocalFolders:localFolders,OfflineHint:offlineHint,
               NcmId:Number.isSafeInteger(id)&&id>0?id:0,
               ChorusEnabled:false,ForceRefresh:this.forceNextLookup
             };
@@ -604,13 +604,15 @@
   .fc-text-box{position:relative;display:block;width:max-content;flex:none;padding:32px;margin:-32px;box-sizing:content-box;white-space:nowrap}
   /* Only the overflow row gets a stationary feather. All glyph layers
      translate together inside it, without animating a mask per frame. */
-  .fc-line.fc-wide{justify-content:flex-start;
+  .fc-line.fc-wide{justify-content:flex-start;mask-clip:no-clip;mask-size:100% calc(100% + 1em);mask-position:center;mask-repeat:no-repeat;
     mask-image:linear-gradient(to right,
       transparent calc(var(--fc-pad-left) - var(--fc-gutter)),#000 var(--fc-pad-left),
       #000 calc(100% - var(--fc-pad-right)),transparent calc(100% - var(--fc-pad-right) + var(--fc-gutter)))}
   .fc-line.fc-wide .fc-text-box{transform:translate3d(var(--fc-scroll,0px),0,0)}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
+  /* Extend the paint area for descenders without moving the baseline or changing row pitch. */
+  .fc-text-base,.fc-text-highlight,.fc-text-feather,.fc-halo-source{padding-block:.22em;margin-block:-.22em}
   .fc-text-base{display:block;white-space:pre;overflow:hidden}
   .fc-halo{position:absolute;inset:32px;white-space:pre;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,filter var(--fc-fade) ease}
   .fc-text-highlight,.fc-text-feather{overflow:hidden}
@@ -1358,6 +1360,16 @@
     modeSelect.value=settings.lyricsMode;
     modeSelect.addEventListener('change',()=>setSettings({lyricsMode:modeSelect.value}));
     modeLabel.append(modeSelect);offlineGrid.append(modeLabel);
+    const priorityLabel=el('label','fc-control');
+    const prioritySelect=el('select');
+    for(const [value,label] of [['word','优先逐词（默认）'],['netease','优先网易云原词']]){
+      const option=el('option','',label);option.value=value;prioritySelect.append(option);
+    }
+    prioritySelect.value=settings.lyricsPriority;
+    prioritySelect.addEventListener('change',()=>setSettings({lyricsPriority:prioritySelect.value}));
+    priorityLabel.append(el('span','','在线歌词获取优先级'),prioritySelect);
+    offlineGrid.append(priorityLabel);
+    sourceSection.append(el('p','fc-hint','优先逐词会尝试用其他来源的逐词歌词替换网易云普通同步歌词。优先网易云原词仅在网易云没有可用同步歌词时查找其他来源。仅本地模式不受影响。'));
     sourceSection.append(el('p','fc-hint',ncmAutoPath
       ? '已自动检测到网易云下载目录：'+ncmAutoPath+'（无需填写）'
       : '尚未识别网易云下载目录；仍会搜索 Windows「音乐」文件夹，可在下方补充本地目录。'));

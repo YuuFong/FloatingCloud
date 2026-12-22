@@ -34,6 +34,7 @@
     enableWordScan: true,
     glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
+    lyricsPriority: 'word',
     localLyricsFolders: ''
   });
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
@@ -105,6 +106,7 @@
       chorusGlowIntensity: clamp(number(v.chorusGlowIntensity, 30), 0, 100),
       chorusGlowStyle: ['soft','standard'].includes(v.chorusGlowStyle)
         ? v.chorusGlowStyle : 'standard',
+      lyricsPriority: v.lyricsPriority==='netease'?'netease':'word',
       lyricsMode: ['online-first','local-first','local-only'].includes(v.lyricsMode)
         ? v.lyricsMode : 'online-first',
       // Paths are saved only in BetterNCM settings and sent to the local .NET helper.

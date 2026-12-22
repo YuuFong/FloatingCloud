@@ -5,7 +5,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #toolbar{position:absolute;left:50%;top:var(--bar-top);transform:translate(-50%,9px);display:flex;align-items:center;gap:4px;width:max-content;max-width:100%;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:100;white-space:nowrap}
 #root.controls-open #toolbar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 #root.is-locked #toolbar{visibility:hidden!important;pointer-events:none!important}
-#toolbar button{position:relative;overflow:hidden}
+#toolbar button{position:relative;overflow:hidden;filter:drop-shadow(0 0 1px #000b) drop-shadow(0 1px 2px #0008)}
 #gear svg{transition:transform .28s cubic-bezier(.2,.8,.3,1)}
 .settings-open #gear svg{transform:rotate(90deg)}
 #toolbar button[data-quick] svg{transition:transform .22s ease,opacity .18s ease}
@@ -110,6 +110,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
     enableWordScan: true,
     glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
+    lyricsPriority: 'word',
     localLyricsFolders: ''
   });
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
@@ -181,6 +182,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
       chorusGlowIntensity: clamp(number(v.chorusGlowIntensity, 30), 0, 100),
       chorusGlowStyle: ['soft','standard'].includes(v.chorusGlowStyle)
         ? v.chorusGlowStyle : 'standard',
+      lyricsPriority: v.lyricsPriority==='netease'?'netease':'word',
       lyricsMode: ['online-first','local-first','local-only'].includes(v.lyricsMode)
         ? v.lyricsMode : 'online-first',
       // Paths are saved only in BetterNCM settings and sent to the local .NET helper.
@@ -1045,13 +1047,15 @@ const Core = window.FloatingCloudCore;
   .fc-text-box{position:relative;display:block;width:max-content;flex:none;padding:32px;margin:-32px;box-sizing:content-box;white-space:nowrap}
   /* Only the overflow row gets a stationary feather. All glyph layers
      translate together inside it, without animating a mask per frame. */
-  .fc-line.fc-wide{justify-content:flex-start;
+  .fc-line.fc-wide{justify-content:flex-start;mask-clip:no-clip;mask-size:100% calc(100% + 1em);mask-position:center;mask-repeat:no-repeat;
     mask-image:linear-gradient(to right,
       transparent calc(var(--fc-pad-left) - var(--fc-gutter)),#000 var(--fc-pad-left),
       #000 calc(100% - var(--fc-pad-right)),transparent calc(100% - var(--fc-pad-right) + var(--fc-gutter)))}
   .fc-line.fc-wide .fc-text-box{transform:translate3d(var(--fc-scroll,0px),0,0)}
   /* TBL uses block .line-text layers. Clip/mask is unreliable on non-replaced
      inline spans, so keep FC's base and scan layers as real block boxes. */
+  /* Extend the paint area for descenders without moving the baseline or changing row pitch. */
+  .fc-text-base,.fc-text-highlight,.fc-text-feather,.fc-halo-source{padding-block:.22em;margin-block:-.22em}
   .fc-text-base{display:block;white-space:pre;overflow:hidden}
   .fc-halo{position:absolute;inset:32px;white-space:pre;opacity:0;pointer-events:none;transition:opacity var(--fc-fade) ease,filter var(--fc-fade) ease}
   .fc-text-highlight,.fc-text-feather{overflow:hidden}

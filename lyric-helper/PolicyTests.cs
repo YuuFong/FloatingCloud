@@ -40,6 +40,9 @@ static partial class Program
             await Check("timed",q with {ForceRefresh=false},n);
             if(n.Searches!=1)throw new Exception("cache miss");
             n=new Fixture(KnownLyricProviders.Netease,lrc);
+            await Check("lrc",q with {PreferNetease=true},n,qq);
+            if(qq.Searches!=0||File.Exists(partialPath))throw new Exception("Original lyrics replaced");
+            await Check("timed",q with {PreferNetease=true},qq);
             await Check("timed",q,n,qq);
             if(!File.ReadAllText(partialPath).Contains("\"provisional\":true"))throw new Exception("missing partial");
             await Check("lrc",q,n,new Fixture(KnownLyricProviders.QQMusic,lrc));

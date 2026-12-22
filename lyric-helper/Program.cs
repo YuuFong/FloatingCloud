@@ -11,7 +11,7 @@ using TaskbarLyrics.Core.Services;
 record Request(string TrackKey, string Title, string Artist, string Album, double DurationMs,
     string Mode = "online-first", string[]? LocalFolders = null, bool OfflineHint = false,
     long NcmId = 0, bool ChorusEnabled = false, bool ChorusOnly = false,
-    bool ForceRefresh = false);
+    bool ForceRefresh = false, bool PreferNetease = false);
 record ChorusSegment(double startMs, double endMs);
 record WordResult(string text, double start, double duration);
 record LineResult(double time, double duration, string text, string translation, WordResult[] words, string kind);
@@ -136,6 +136,7 @@ static partial class Program
             if(source.Instrumental)return new Response(q.TrackKey,"Netease","instrumental",true,[],null);
             if(hit==null)continue;
             if(hit.pureMusic){if(provider.ProviderId==KnownLyricProviders.Netease && q.NcmId>0)return hit;continue;}
+            if(q.PreferNetease && provider.ProviderId==KnownLyricProviders.Netease)return hit;
             if(hit.kind=="timed"){
                 if(best?.provider=="Netease")foreach(var (l,i) in hit.lines.Select((l,i)=>(l,i))){
                     if(l.translation.Length>0)continue;
