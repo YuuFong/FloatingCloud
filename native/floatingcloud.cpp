@@ -242,8 +242,23 @@ void paintUnlock(int x,int y,int size){
     MoveToEx(dc,cx,cy+unit(3),nullptr);LineTo(dc,cx,cy+unit(6));
     SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
     GdiFlush();
-    for(int i=0;i<size*size;i++)
-        pixels[i]=(pixels[i]&0xffffff)?(pixels[i]|0xff000000u):0x01000000u;
+    // Only the white glyph has RGB. Black shadow pixels cannot seed another shadow.
+    // Keep alpha 1 on empty pixels so the whole hit target remains clickable.
+    const int radius=std::clamp(unit(5),2,8), offset=std::max(1,unit(1));
+    for(int row=0;row<size;++row)for(int col=0;col<size;++col){
+        auto& pixel=pixels[row*size+col];
+        if(pixel&0xffffff){pixel|=0xff000000u;continue;}
+        int alpha=1;
+        for(int dy=-radius;dy<=radius;++dy)for(int dx=-radius;dx<=radius;++dx){
+            const int sx=col+dx,sy=row+dy;
+            if(sx<0||sy<0||sx>=size||sy>=size||!(pixels[sy*size+sx]&0xffffff))continue;
+            const int d2=dx*dx+dy*dy;
+            const int shadow=dx*dx+(dy+offset)*(dy+offset);
+            alpha=std::max(alpha,130*radius*radius/(radius*radius+6*d2)
+                                  +85*radius*radius/(radius*radius+4*shadow));
+        }
+        pixel=static_cast<DWORD>(alpha)<<24;
+    }
     POINT dst{x,y},src{};
     SIZE bounds{size,size};
     BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};

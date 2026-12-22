@@ -1369,7 +1369,7 @@
     prioritySelect.addEventListener('change',()=>setSettings({lyricsPriority:prioritySelect.value}));
     priorityLabel.append(el('span','','在线歌词获取优先级'),prioritySelect);
     offlineGrid.append(priorityLabel);
-    sourceSection.append(el('p','fc-hint','优先逐词会尝试用其他来源的逐词歌词替换网易云普通同步歌词。优先网易云原词仅在网易云没有可用同步歌词时查找其他来源。仅本地模式不受影响。'));
+    sourceSection.append(el('p','fc-hint','优先逐词先显示网易云歌词，找到匹配的 QQ 音乐或酷狗逐词歌词后再切换。优先网易云原词仅在网易云没有可用同步歌词时查找其他来源。仅本地模式不受影响。'));
     sourceSection.append(el('p','fc-hint',ncmAutoPath
       ? '已自动检测到网易云下载目录：'+ncmAutoPath+'（无需填写）'
       : '尚未识别网易云下载目录；仍会搜索 Windows「音乐」文件夹，可在下方补充本地目录。'));

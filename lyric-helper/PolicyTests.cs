@@ -35,10 +35,15 @@ static partial class Program
                 var result=await LookupOnline(request,CancellationToken.None,sources);
                 if(result?.kind!=kind)throw new Exception($"Expected {kind}, got {result}");
             }
-            await Check("timed",q,n,qq);
+            await Check("timed",q with {PreferNetease=true},n,qq);
             if(qq.Searches!=0||File.Exists(partialPath))throw new Exception("YRC did not short circuit");
             await Check("timed",q with {ForceRefresh=false},n);
             if(n.Searches!=1)throw new Exception("cache miss");
+            var alternate=await LookupOnline(q,CancellationToken.None,[n,new Fixture(KnownLyricProviders.QQMusic,qrc)]);
+            if(alternate?.provider!="QQMusic" || alternate.kind!="timed")throw new Exception("QRC did not replace YRC");
+            var original=await LookupOnline(q,CancellationToken.None,[n,new Fixture(KnownLyricProviders.QQMusic,lrc)]);
+            if(original?.provider!="Netease" || original.kind!="timed")throw new Exception("Lost YRC fallback");
+            File.Delete(partialPath);
             n=new Fixture(KnownLyricProviders.Netease,lrc);
             await Check("lrc",q with {PreferNetease=true},n,qq);
             if(qq.Searches!=0||File.Exists(partialPath))throw new Exception("Original lyrics replaced");

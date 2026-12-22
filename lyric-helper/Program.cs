@@ -137,7 +137,8 @@ static partial class Program
             if(hit==null)continue;
             if(hit.pureMusic){if(provider.ProviderId==KnownLyricProviders.Netease && q.NcmId>0)return hit;continue;}
             if(q.PreferNetease && provider.ProviderId==KnownLyricProviders.Netease)return hit;
-            if(hit.kind=="timed"){
+            // Show NetEase immediately but keep looking for a verified alternative in word mode.
+            if(hit.kind=="timed" && provider.ProviderId!=KnownLyricProviders.Netease){
                 if(best?.provider=="Netease")foreach(var (l,i) in hit.lines.Select((l,i)=>(l,i))){
                     if(l.translation.Length>0)continue;
                     var matches=best.lines.Where(x=>Math.Abs(x.time-l.time)<=350 &&
