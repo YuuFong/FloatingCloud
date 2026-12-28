@@ -1146,9 +1146,7 @@ const Core = window.FloatingCloudCore;
      flashes primary before draw() changes it to the scan-enabled base color. */
   .fc-stage.fc-scan-enabled .fc-line-secondary.fc-promoting .fc-text-base{color:var(--fc-next)}
   .fc-text-highlight{display:block;position:absolute;inset:32px;color:var(--fc-highlight);pointer-events:none;clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0);white-space:pre}
-  /* Keep the sung portion luminous even when NetEase has no chorus data.
-     The static glyph shadow follows the existing scan clip, never the base. */
-  .fc-scan-light .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-scan-alpha));overflow:clip;overflow-clip-margin:12px;clip-path:inset(-12px calc(100% - var(--fc-progress,0%)) -12px -12px)}
+  .fc-chorus-glow .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-scan-alpha));overflow:clip;overflow-clip-margin:12px;clip-path:inset(-12px calc(100% - var(--fc-progress,0%)) -12px -12px)}
   .fc-text-feather{display:none;position:absolute;inset:32px;pointer-events:none;white-space:pre}
   /* Keep the played glyphs fully bright; paint only a narrow soft tail past
      the clip edge. The text paint path avoids animated mask-image on WebView2. */
@@ -1296,7 +1294,6 @@ const Core = window.FloatingCloudCore;
       v.setProperty('--fc-glow-blur',radius+'px');
       v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
       this.stage.classList.toggle('fc-follow-scan',s.glowMode!=='line');
-      this.stage.classList.toggle('fc-scan-light',Boolean(s.chorusGlowEnabled&&s.enableWordScan&&s.chorusGlowIntensity>0));
       v.setProperty('--fc-scan-alpha',String(Math.min(.85,alpha*s.glowAlpha/52)));
       v.setProperty('--fc-glow-alpha',String(Math.min(1,alpha*s.glowAlpha/44)));
       v.setProperty('--fc-glow-far-alpha',String(Math.min(1,alpha*s.glowOuter/36)));

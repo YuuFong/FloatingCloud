@@ -92,8 +92,15 @@ async def run():
       const fill=getComputedStyle(document.querySelector('.fc-text-highlight'));
       if(!fill.backgroundImage.includes('linear-gradient') || fill.opacity!=='0.75')return false;
       receive({type:'settings',payload:{chorusGlowEnabled:true,lyricsPriority:'netease'}});
-      const scan=getComputedStyle(document.querySelector('.fc-text-highlight'));
-      return lower && !root.classList.contains('below') && scan.textShadow!=='none';
+      const shadow=()=>getComputedStyle(document.querySelector('.fc-line-primary .fc-text-highlight')).textShadow;
+      for(const mode of ['progress','line']){
+        receive({type:'settings',payload:{chorusGlowEnabled:true,enableWordScan:true,lyricsPriority:'netease',glowMode:mode}});
+        for(const chorus of [false,true,false]){
+          view.update(view.index,.5,3500,chorus);
+          if((shadow()!=='none')!==chorus)throw Error('Unexpected scan shadow '+mode+' '+chorus);
+        }
+      }
+      return lower && !root.classList.contains('below');
    }""")
    await tab.evaluate("""()=>{
       receive({type:'settings',payload:{lineGap:-8,fontSize:26}});

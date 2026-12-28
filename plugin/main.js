@@ -807,9 +807,7 @@
      flashes primary before draw() changes it to the scan-enabled base color. */
   .fc-stage.fc-scan-enabled .fc-line-secondary.fc-promoting .fc-text-base{color:var(--fc-next)}
   .fc-text-highlight{display:block;position:absolute;inset:32px;color:var(--fc-highlight);pointer-events:none;clip-path:inset(0 calc(100% - var(--fc-progress,0%)) 0 0);white-space:pre}
-  /* Keep the sung portion luminous even when NetEase has no chorus data.
-     The static glyph shadow follows the existing scan clip, never the base. */
-  .fc-scan-light .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-scan-alpha));overflow:clip;overflow-clip-margin:12px;clip-path:inset(-12px calc(100% - var(--fc-progress,0%)) -12px -12px)}
+  .fc-chorus-glow .fc-text-highlight{text-shadow:0 0 var(--fc-glow-blur) rgba(var(--fc-glow-rgb),var(--fc-scan-alpha));overflow:clip;overflow-clip-margin:12px;clip-path:inset(-12px calc(100% - var(--fc-progress,0%)) -12px -12px)}
   .fc-text-feather{display:none;position:absolute;inset:32px;pointer-events:none;white-space:pre}
   /* Keep the played glyphs fully bright; paint only a narrow soft tail past
      the clip edge. The text paint path avoids animated mask-image on WebView2. */
@@ -957,7 +955,6 @@
       v.setProperty('--fc-glow-blur',radius+'px');
       v.setProperty('--fc-glow-wide',Math.min(24,s.glowFar*factor)+'px');
       this.stage.classList.toggle('fc-follow-scan',s.glowMode!=='line');
-      this.stage.classList.toggle('fc-scan-light',Boolean(s.chorusGlowEnabled&&s.enableWordScan&&s.chorusGlowIntensity>0));
       v.setProperty('--fc-scan-alpha',String(Math.min(.85,alpha*s.glowAlpha/52)));
       v.setProperty('--fc-glow-alpha',String(Math.min(1,alpha*s.glowAlpha/44)));
       v.setProperty('--fc-glow-far-alpha',String(Math.min(1,alpha*s.glowOuter/36)));
@@ -1294,6 +1291,7 @@
     destroy() { this.resize?.disconnect();this.cancelTransition(); this.stage.replaceChildren(); }
   }
 
+  // End shared renderer
   // BetterNCM can keep and reinsert the same settings DOM across visits.
   let unloaded=false;
   if(window.customElements && !customElements.get('floatingcloud-settings-life')){
@@ -1770,11 +1768,11 @@
         : Core.isChorusActive([{startMs:3500,endMs:7000}],(time-demoOrigin)%14000);
       rolling.setTint(settings.albumEdge?(showingReal?song?.tint||'':song?.tint||'#d6bdff'):'');
       rolling.playing=!showingReal || Boolean(song?.clock.isPlaying());
-      rolling.update(idx, progress, ms, editor.selectedIndex===1 || glowActive);
+      rolling.update(idx, progress, ms, glowActive);
       let caption = showingReal
         ? (!song?.api ? '未连接 InfLink-rs：缺少可靠播放时间轴' : song.busy ? `正在获取歌词：${song.title}` : song.error || `正在播放：${song.title || '未知歌曲'} · ${song.provider || '未知来源'} · ${(song.kind === 'timed' || song.kind === 'yrc' || song.kind === 'lyricsfile') ? '逐词计时' : 'LRC 行级计时'}`)
         : '逐词演示 · 14 秒循环';
-      if(editor.selectedIndex===1)caption+=!settings.enableWordScan?' · 请先在滚动与同步中启用高亮':settings.chorusGlowEnabled?' · 仅预览模拟副歌':' · 开启辉光后预览效果';
+      if(editor.selectedIndex===1)caption+=!settings.enableWordScan?' · 请先在滚动与同步中启用高亮':!settings.chorusGlowEnabled?' · 开启辉光后预览效果':showingReal?' · 跟随歌曲副歌区间':' · 演示副歌 3.5–7 秒';
       if(status.textContent!==caption)status.textContent=caption;
       if(!showingReal || (rolling.playing && lines.length) || rolling.busy)wakePreview();
     };

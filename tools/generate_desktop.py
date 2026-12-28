@@ -5,7 +5,7 @@ source=(p/'main.js').read_text(encoding='utf8')
 core=(p/'core.js').read_text(encoding='utf8')
 presentation=(p/'vendor'/'tbl-presentation.js').read_text(encoding='utf8')
 start=source.index('  const styleText = `')
-end=source.index('  plugin.onConfig(() =>',start)
+end=source.index('  // End shared renderer',start)
 renderer=source[start:end]
 # Keep exactly the RollingView from plugin config, avoiding competing animation implementations.
 assert 'class RollingView' in renderer and 'function el(' in renderer
