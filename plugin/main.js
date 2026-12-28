@@ -5,7 +5,7 @@
   'use strict';
   if (typeof plugin === 'undefined' || !window.FloatingCloudCore) return;
   const Core = window.FloatingCloudCore;
-  const VERSION = '0.5.8-beta.1';
+  const VERSION = '0.5.8';
   const DIAG_KEY = 'diagnostic-mode-v1';
   const DIAG_MODES = ['full','no-preview','no-spectrum','no-window','no-native-lyrics','events-only','inert',
     'timeline-read-only','lyrics-only','http-only'];
@@ -1294,6 +1294,14 @@
     destroy() { this.resize?.disconnect();this.cancelTransition(); this.stage.replaceChildren(); }
   }
 
+  // BetterNCM can keep and reinsert the same settings DOM across visits.
+  let unloaded=false;
+  if(window.customElements && !customElements.get('floatingcloud-settings-life')){
+    customElements.define('floatingcloud-settings-life',class extends HTMLElement {
+      connectedCallback(){this.mount?.();}
+      disconnectedCallback(){this.suspend?.();}
+    });
+  }
   plugin.onConfig(() => {
     const panel = el('section', 'fc-panel');
     const cleanups=[];
@@ -1304,8 +1312,25 @@
       for(const fn of cleanups)fn();
       panels.delete(dispose);
     }
-    panels.add(dispose);
-    const style = el('style'); style.textContent = styleText; panel.append(style);
+    const style = el('style');
+    style.textContent = styleText + `
+      .fc-panel button.fc-btn:not([hidden]),.fc-panel .fc-nav button:not([hidden]){
+        display:inline-flex!important;align-items:center;justify-content:center;
+        visibility:visible!important;min-height:36px;pointer-events:auto!important;
+      }
+      .fc-panel .fc-switch{position:relative;display:inline-block;flex:none;width:36px;height:22px;grid-column:2;grid-row:1}
+      .fc-panel .fc-switch input[type=checkbox]{
+        display:block!important;visibility:visible!important;opacity:0!important;
+        position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+        margin:0!important;pointer-events:auto!important;z-index:1;cursor:pointer;
+      }
+      .fc-panel .fc-switch-track{display:block;border-radius:12px;background:#737d8c;padding:3px;pointer-events:none}
+      .fc-panel .fc-switch-track:after{content:"";display:block;background:white;width:16px;height:16px;border-radius:50%;transition:transform .15s}
+      .fc-panel input:checked + .fc-switch-track{background:var(--fc-accent,#85bcff)}
+      .fc-panel input:checked + .fc-switch-track:after{transform:translateX(14px);background:var(--fc-card,#111827)}
+      .fc-panel input:focus-visible + .fc-switch-track{outline:2px solid var(--fc-accent,#85bcff);outline-offset:2px}
+    `;
+    panel.append(style);
     panel.append(el('h2', '', `FloatingCloud · 歌词显示 v${VERSION}`));
     const advanced=el('details','fc-advanced');
     advanced.append(el('summary','','高级设置 · 布局调试器与诊断'));
@@ -1450,16 +1475,7 @@
     windowTools.append(tools);advanced.append(desktopStatus);
     panel.append(demoWrap,windowTools);
     const syncTheme=followHostTheme(panel);
-    requestAnimationFrame(syncTheme);
-    updateDesktopStatus();
-    let unmountedChecks=0;
-    const desktopStatusTimer=setInterval(()=>{
-      if(!panel.isConnected && mountedOnce){dispose();return;}
-      if(!panel.isConnected){if(++unmountedChecks>10)dispose();return;}
-      if(!mountedOnce)wakePreview();
-      mountedOnce=true;
-      syncTheme();updateDesktopStatus();
-    },1100);
+    let desktopStatusTimer, mounted=false;
 
     const inputs = new Map(), sections=new Map();
     const configs = [
@@ -1601,7 +1617,13 @@
         for(const event of ['pointerup','pointercancel','change','blur'])
           input.addEventListener(event,finishWidthAdjustment);
       }
-      label.append(title, input, sub);
+      if(type==='checkbox'){
+        const toggle=el('span','fc-switch');
+        const track=el('span','fc-switch-track');
+        track.setAttribute('aria-hidden','true');
+        toggle.append(input,track);
+        label.append(title,toggle,sub);
+      }else label.append(title,input,sub);
       if(key==='enabled')header.append(label);else grid.append(label);
     }
     const sourceSection=el('section','fc-settings-section');panel.append(sourceSection);
@@ -1704,10 +1726,15 @@
         for(const sync of inputs.values())sync();
         dependency();
       }
+      preview.hidden=!settings.enabled || !diag.preview;
+      demoButton.disabled=preview.hidden;
+      if(preview.hidden){
+        cancelAnimationFrame(raf);raf=0;
+        status.textContent=diag.preview?'设置页预览已关闭，桌面浮窗不受影响':'诊断模式已关闭预览，请在高级设置中恢复完整功能并重启网易云';
+      }
       preview.classList.toggle('fc-paper',settings.foregroundMode==='dark');
       wakePreview();
     };
-    subscribers.add(sub);
     demoButton.addEventListener('click', () => {
       useDemo = !useDemo;
       demoButton.textContent = useDemo ? '当前歌曲预览' : '切换回演示歌词';
@@ -1719,29 +1746,12 @@
       for (const sync of inputs.values()) sync();
     });
     const demoOrigin = performance.now();
-    let mountedOnce = false, offscreenSince = 0;
     function wakePreview(){
-      if(!disposed && diag.preview && !raf && !demoWrap.hidden)raf=requestAnimationFrame(drawFrame);
+      if(mounted && !preview.hidden && !raf && !demoWrap.hidden)raf=requestAnimationFrame(drawFrame);
     }
     const drawFrame = (time) => {
       raf=0;
-      if(disposed || demoWrap.hidden)return;
-      if (!panel.isConnected) {
-        if (mountedOnce) {
-          if (!offscreenSince) offscreenSince = time;
-          if (time - offscreenSince > 1500) {
-            dispose();
-            return; // release rAF when the settings panel has closed
-          }
-        }
-        return;
-      }
-      mountedOnce = true; offscreenSince = 0;
-      stage.style.visibility=settings.enabled?'visible':'hidden';
-      if(!settings.enabled){
-        status.textContent='设置页预览已关闭；桌面浮窗继续显示歌词';
-        return;
-      }
+      if(!mounted || demoWrap.hidden || preview.hidden)return;
       const song = live;
       const showingReal = !useDemo;
       const lines = showingReal ? (song?.lines || []) : DEMO;
@@ -1770,11 +1780,27 @@
     };
     const wakeOnChange=()=>wakePreview();
     editor.addEventListener('change',wakeOnChange);
-    cleanups.push(()=>{
-      subscribers.delete(sub);clearInterval(desktopStatusTimer);
-      cancelAnimationFrame(raf);rolling.destroy();
-    });
+    const life=el('floatingcloud-settings-life');
+    life.hidden=true;
+    life.mount=()=>{
+      if(disposed || unloaded || mounted)return;
+      mounted=true;
+      panels.add(dispose);
+      subscribers.add(sub);
+      syncTheme();updateDesktopStatus();sub();
+      rolling.fitRows();
+      desktopStatusTimer=setInterval(()=>{syncTheme();updateDesktopStatus();},1100);
+    };
+    life.suspend=()=>{
+      mounted=false;
+      panels.delete(dispose);
+      subscribers.delete(sub);
+      clearInterval(desktopStatusTimer);
+      cancelAnimationFrame(raf);raf=0;
+    };
+    cleanups.push(()=>{life.suspend();rolling.destroy();});
     openPage(0);dependency();sub();
+    panel.append(life);
     return panel;
   });
 
@@ -1793,6 +1819,7 @@
     if (desktop && plugin.getConfig('desktop-visible-v1',false)) desktop.enable();
   });
   function disposePlugin(){
+    unloaded=true;
     for(const dispose of panels)dispose();
     schemeQuery?.removeEventListener?.('change',themeChange);
     window.removeEventListener?.('beforeunload',disposePlugin);

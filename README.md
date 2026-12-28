@@ -92,7 +92,7 @@
 | 网易云音乐 | 3.x；FC 不再设置补丁版本门槛，实际加载取决于 BetterNCM 和 InfLink-rs |
 | 插件框架 | BetterNCM（通过一键安装器自动部署） |
 | 插件依赖 | InfLink-rs（通过一键安装器自动部署） |
-| 最新正式版 | [v0.5.7](https://github.com/YuuFong/FloatingCloud/releases/tag/v0.5.7) |
+| 最新正式版 | [v0.5.8](https://github.com/YuuFong/FloatingCloud/releases/tag/v0.5.8) |
 
 安装器并不包含网易云音乐客户端本身。由于安装器尚未进行代码签名，Windows SmartScreen 可能提示安全确认；建议仅从本仓库官方 Release 下载。
 
