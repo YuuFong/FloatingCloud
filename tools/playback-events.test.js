@@ -139,3 +139,85 @@ test('rapid changes discard obsolete results and only cache a final upgrade',asy
   assert.equal(requests.length,4);
   assert.equal(cancelled,3);
 });
+
+
+// Deterministic virtual time. No provider or client is contacted.
+function recoveryHarness(options={}){
+  const Core=require('../plugin/core.js'), queue=[], calls=[], timers=new Map();
+  const code=fs.readFileSync(path.join(__dirname,'../plugin/main.js'),'utf8');
+  let now=0,id=0;
+  const ctx={Core,AbortController,NcmPath:null,notify(){},clearInterval(){},
+    settings:Core.normalizeSettings({chorusGlowEnabled:false,...options}),
+    navigator:{onLine:true},diag:{nativeLyrics:true,lyricRequests:true},
+    window:{betterncm_native:{native_plugin:{call(name,args){
+      if(name.endsWith('Lookup')){calls.push(JSON.parse(args[0]));return 'started';}
+      if(name.endsWith('Poll'))return queue.shift();
+    }}}},
+    performance:{now:()=>now},
+    setTimeout(fn,ms){timers.set(++id,{fn,at:now+ms});return id;},
+    clearTimeout(key){timers.delete(key);}
+  };
+  vm.runInNewContext(code.slice(code.indexOf('  class LiveLyrics'),code.indexOf('  class DesktopBridge'))+
+    ';this.live=new LiveLyrics()',ctx);
+  const live=ctx.live;
+  async function advance(ms){
+    const end=now+ms;
+    for(;;){
+      const item=[...timers.entries()].filter(([,v])=>v.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];
+      if(!item)break;
+      timers.delete(item[0]);now=item[1].at;item[1].fn();await Promise.resolve();await Promise.resolve();
+    }
+    now=end;
+  }
+  const song={songName:'sample',ncmId:42,duration:120000};
+  const reply=(fields={})=>queue.push(JSON.stringify({trackKey:'ncm:42:',lines:[],...fields}));
+  return {live,song,advance,reply,calls,timers,ctx};
+}
+
+test('offline, fallback at 3 s, debounced recovery and same-song refresh preserve valid lyrics',async()=>{
+  const {live,song,advance,reply,calls,ctx,timers}=recoveryHarness();
+  ctx.navigator.onLine=false;
+  reply({error:'offline-no-local-lyrics'});live.setTrack(song);await advance(100);
+  assert.equal(calls[0].OfflineHint,true);
+  reply({error:'network'});await advance(2899);
+  assert.equal(calls[1].OfflineHint,false);
+  assert.equal(live.searching,true);
+  await advance(1);assert.equal(live.fallback,true);assert.equal(live.pureMusic,false);
+  ctx.navigator.onLine=true;
+  live.recover();live.recover();live.recover();
+  reply({kind:'lrc',lines:[{time:0,text:'sample'}]});
+  await advance(510);assert.equal(calls.length,3);
+  assert.equal(live.lines.length,1);assert.equal(live.fallback,false);
+  const saved=live.lines;
+  live.refresh();reply({error:'api'});await advance(100);
+  assert.equal(live.lines,saved);assert.equal(live.failure,'api');
+  live.destroy();await advance(60000);assert.equal(calls.length,4);assert.equal(timers.size,0);
+});
+
+test('long-running request stays on fallback until result and explicit instrumental stops retries',async()=>{
+  const {live,song,advance,reply,calls}=recoveryHarness();
+  live.setTrack(song);await advance(14700);
+  assert.equal(live.failure,'timeout');assert.equal(live.fallback,true);
+  reply({pureMusic:true});await advance(2300);
+  live.recover();await advance(90000);
+  assert.equal(live.pureMusic,true);assert.equal(calls.length,2);
+  live.setTrack({...song,ncmId:43,noLyric:true});
+  assert.equal(live.searching,false);assert.equal(calls.length,2);
+});
+
+test('retry budget is finite, restarts on connectivity, and old timers cannot cross tracks',async()=>{
+  const {live,song,advance,reply,calls}=recoveryHarness();
+  for(let i=0;i<5;i++)reply({error:'api'});
+  live.setTrack(song);await advance(120000);
+  assert.equal(calls.length,5);assert.equal(live.fallback,true);
+  live.recover();await advance(401);assert.equal(calls.length,6);
+  live.setTrack({...song,ncmId:44,instrumental:true});await advance(90000);
+  assert.equal(calls.length,6);assert.equal(live.lines.length,0);
+});
+
+test('local only never retries online and malformed lines do not qualify as lyrics',async()=>{
+  const {live,song,advance,reply,calls}=recoveryHarness({lyricsMode:'local-only'});
+  reply({lines:[{time:0,text:'  '}]});live.setTrack(song);
+  await advance(5000);live.recover();await advance(20000);
+  assert.equal(live.failure,'parse');assert.equal(calls.length,1);assert.equal(live.fallback,true);
+});

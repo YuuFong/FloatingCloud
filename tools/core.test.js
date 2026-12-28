@@ -317,3 +317,11 @@ test('chorus requires a trustworthy bounded start and end',()=>{
  assert.deepEqual(C.normalizeChorusIntervals([{startMs:30000}],240000),[]);
  assert.deepEqual(C.normalizeChorusIntervals([{startMs:1000,endMs:2000}],0),[]);
 });
+
+test('album edge defaults off and samples saturated opaque cover pixels',()=>{
+  assert.equal(C.normalizeSettings({}).albumEdge,false);
+  assert.equal(C.normalizeSettings({albumEdge:true}).albumEdge,true);
+  assert.equal(C.albumTint([0,0,0,255,220,220,220,255,255,0,0,0]),'');
+  assert.equal(C.albumTint([10,10,210,255,255,255,255,255]),'#aacbff');
+  assert.equal(C.albumTint([155,77,255,255]),'#d6bdff');
+});

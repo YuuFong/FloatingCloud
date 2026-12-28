@@ -17,8 +17,8 @@ function makeScene(){
     contains:name=>classes.has(name)
   }};
   const stage={style:{transition:'',opacity:''}};
-  const view={lines:[],setLines(value){this.lines=value;},applySettings(){}};
-  const context={root,stage,view,settings:{},Core:{normalizeChorusIntervals:()=>[]},
+  const view={lines:[],setTint(value){this.tint=value;},setLines(value){this.lines=value;},applySettings(){}};
+  const context={root,stage,view,wake(){},settings:{},Core:{normalizeChorusIntervals:()=>[]},
     window:{matchMedia:()=>({matches:false})},
     requestAnimationFrame:fn=>frames.push(fn),
     setTimeout:(fn,delay)=>{const timer={fn,delay,cancelled:false};timers.push(timer);return timer;},

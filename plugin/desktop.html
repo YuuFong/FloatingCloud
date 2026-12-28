@@ -38,6 +38,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #root.width-adjusting #resize-guide{opacity:1}
 #stage{z-index:2;width:100%;position:absolute;top:calc(var(--rows-top) - 32px);left:0;right:0;min-height:0;overflow:hidden;box-sizing:border-box;background:transparent!important;border:0;margin:0 auto;opacity:1;transform:translateY(0)}
 #stage .fc-track{top:32px}
+#stage.fc-skip-stale .fc-track{visibility:hidden}
 /* TBL's single text-shadow belongs to all rows; do not override its
    alpha-based primary/translation/secondary palette with FC's old filter. */
 #stage{cursor:grab}#stage:active{cursor:grabbing}
@@ -108,6 +109,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
     spectrumMode: 'auto',
     offsetMs: 0, animationSpeed: 1, rollBlur: false, showTranslation: false,
     enableWordScan: true,
+    albumEdge: false,
     glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
     lyricsPriority: 'word',
@@ -177,6 +179,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
       animationSpeed: clamp(number(v.animationSpeed, 1), .5, 2),
       showTranslation: Boolean(v.showTranslation), // original + translation when provided
       enableWordScan: Boolean(v.enableWordScan),
+      albumEdge: v.albumEdge===true,
       glowMode: v.glowMode==="line"?"line":"progress",
       chorusGlowEnabled: Boolean(v.chorusGlowEnabled),
       chorusGlowIntensity: clamp(number(v.chorusGlowIntensity, 30), 0, 100),
@@ -374,13 +377,13 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
     const mark=Number(song.mark);
     return Number.isSafeInteger(mark) && mark>0 && (Math.floor(mark/131072)%2===1);
   }
-  function shouldDisplaySpectrum(lines, pureMusic=false, searching=false, mode='auto', trackInstrumental=false) {
+  function shouldDisplaySpectrum(lines, pureMusic=false, searching=false, mode='auto', trackInstrumental=false, placeholder) {
     if(mode==='lyrics-only')return false;
     if(mode==='force-spectrum')return true;
     if(searching)return false;
     if(pureMusic || trackInstrumental)return true;
     if(!Array.isArray(lines)||lines.length===0)return true;
-    return isInstrumentalRecord(lines);
+    return placeholder??isInstrumentalRecord(lines);
   }
   function resolveIndex(lines, timeMs) {
     if (!lines.length) return -1;
@@ -473,7 +476,40 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
       reset() { basePosition = 0; baseStamp = now(); playing = false; }
     };
   }
-  return { geometry,layoutControls,debugFlags,DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
+  function albumTint(data){
+    const bins=new Map();
+    for(let i=0;i<data.length;i+=4){
+      const r=data[i],g=data[i+1],b=data[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b);
+      if(data[i+3]<160 || hi<24 || lo>235 || hi-lo<12)continue;
+      const key=(r>>5)*64+(g>>5)*8+(b>>5);
+      const bin=bins.get(key)||[0,0,0,0,0];
+      bin[0]+=r;bin[1]+=g;bin[2]+=b;bin[3]++;bin[4]+=hi-lo;
+      bins.set(key,bin);
+    }
+    let best=null;
+    for(const bin of bins.values())if(!best||bin[4]>best[4])best=bin;
+    if(!best)return '';
+    const c=best.slice(0,3).map(x=>x/best[3]),sat=1.6,white=.30;
+ const [R,G,B]=c.map(x=>x<=10?x/3294.6:((x/255+.055)/1.055)**2.4);
+ const l=Math.cbrt(.41222147*R+.53633254*G+.05144599*B);
+ const m=Math.cbrt(.2119035*R+.68069955*G+.10739696*B);
+ const s=Math.cbrt(.08830246*R+.28171884*G+.6299787*B);
+ const a=1.9779985*l-2.4285922*m+.4505937*s,b=.025904*l+.7827718*m-.8086758*s;
+ const hue=Math.atan2(b,a),green=Math.exp(-(((hue-2.62)/.69)**2));
+ const chroma=.098*sat*(1-white)*(1-.32*green)*Math.min(1,Math.hypot(a,b)/.055);
+ const light=.78*(1-white)+white;
+    // OKLCH to sRGB, matching the demo's canvas output.
+    const x=Math.cos(hue)*chroma,y=Math.sin(hue)*chroma;
+    const L=(light+.3963377774*x+.2158037573*y)**3;
+    const M=(light-.1055613458*x-.0638541728*y)**3;
+    const S=(light-.0894841775*x-1.291485548*y)**3;
+    const rgb=[4.0767416621*L-3.3077115913*M+.2309699292*S,
+      -1.2684380046*L+2.6097574011*M-.3413193965*S,
+      -.0041960863*L-.7034186147*M+1.707614701*S];
+    return '#'+rgb.map(v=>Math.round(255*clamp(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055,0,1)).toString(16).padStart(2,'0')).join('');
+  }
+
+  return { albumTint, geometry,layoutControls,debugFlags,DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
     attachTranslations, parseNcmLyrics, parseLyricsfile, parseLrclibRecord,
     isInstrumentalPlaceholder, isLyricCredit, isInstrumentalRecord, isNcmInstrumental, shouldDisplaySpectrum, resolveIndex, lineProgress, wordProgress, wordScanProgress, lyricProgress, restoreLyricSpacing, normalizeChorusIntervals, isChorusActive, createClock };
 });
@@ -1073,6 +1109,34 @@ const Core = window.FloatingCloudCore;
   .fc-chorus-glow :is(.fc-line-primary,.fc-promoting) .fc-far{opacity:var(--fc-glow-far-alpha)}
   .fc-line{box-sizing:border-box;padding:0 var(--fc-pad-right,var(--fc-right,32px)) 0 var(--fc-pad-left,var(--fc-left,32px))}
   .fc-text-base{position:relative}
+  @property --fc-word-fill{syntax:"<percentage>";inherits:true;initial-value:0%}
+  .fc-word-smooth{transition:--fc-word-fill 90ms linear}
+  @media(prefers-reduced-motion:reduce){.fc-word-smooth{transition:none}}
+  /* Paint the two-sided feather on the glyphs without an animated GPU mask. */
+  @supports (background-clip:text) or (-webkit-background-clip:text){
+    .fc-text-box.fc-word-fill .fc-text-highlight{
+      --edge:min(.12em,var(--fc-word-fill),calc(100% - var(--fc-word-fill)));
+      clip-path:none;text-shadow:none;color:transparent;-webkit-text-fill-color:transparent;
+      background:linear-gradient(to right,var(--fc-highlight) calc(var(--fc-word-fill) - var(--edge)),transparent calc(var(--fc-word-fill) + var(--edge)));
+      background-clip:text;-webkit-background-clip:text;opacity:.75}
+    .fc-stage.fc-album-edge .fc-text-box.fc-word-fill{
+      --center:calc(var(--fc-word-fill) + var(--fc-shift,0em));
+      --left:calc(var(--center) - .72em);
+      --peak:calc(var(--center) + .288em);
+      --right:calc(var(--center) + .72em)}
+    .fc-stage.fc-album-edge .fc-text-box.fc-word-fill .fc-text-highlight{
+      background-image:linear-gradient(to right,var(--fc-highlight) var(--left),var(--fc-album) var(--peak),transparent var(--right))}
+    .fc-album-light{display:none}
+    .fc-stage.fc-album-edge .fc-word-fill .fc-album-light{
+      display:block;position:absolute;inset:32px;padding-block:.22em;margin-block:-.22em;
+      white-space:pre;pointer-events:none;color:transparent;text-shadow:none;
+      background:linear-gradient(to right,transparent var(--left),var(--light-color,var(--fc-album)) var(--peak),transparent var(--right));
+      background-clip:text;-webkit-background-clip:text;opacity:calc(var(--fc-gain,0) * var(--power))}
+    .fc-album-outer{--power:.95;filter:blur(3px)}
+    .fc-album-inner{--power:.7;filter:blur(1.08px)}
+    .fc-album-core{--power:.55;--light-color:white}
+    .fc-stage .fc-text-box.fc-word-fill .fc-text-feather{display:none}
+  }
   /* TBL word-scanning: unplayed text is the 60%-alpha secondary color.
      The 90%-alpha played segment is a separate clipped/masked layer.
      Without scanning enabled, retain the normal 90%-alpha primary color. */
@@ -1127,6 +1191,27 @@ const Core = window.FloatingCloudCore;
   .fc-control select{height:32px;background:var(--fc-field);color:inherit;border:1px solid var(--fc-border);border-radius:5px;padding:4px}
   .fc-control input[type=checkbox]{margin-right:8px}
   .fc-hint{font-size:12px;opacity:.67;line-height:1.6;margin-top:20px}
+  .fc-panel [hidden]{display:none!important}
+  .fc-panel .fc-nav{display:flex;gap:6px;flex-wrap:wrap;padding:6px 0 12px;margin:12px 0;border-bottom:1px solid var(--fc-border)}
+  .fc-nav button{font:inherit;font-weight:600;background:none;color:inherit;border:none;border-radius:8px;padding:8px 14px;cursor:pointer}
+  .fc-nav button[aria-pressed=true]{background:var(--fc-field);color:var(--fc-accent)}
+  .fc-panel .fc-settings-section,.fc-panel .fc-demo-wrap,.fc-panel .fc-advanced,.fc-panel .fc-update{background:transparent;border:0;padding:4px 0;margin:12px 0}
+  .fc-panel .fc-form-grid{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:18px 22px}
+  .fc-panel .fc-control{min-width:0;display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+  .fc-panel .fc-control :is(select,input[type=text],input[type=range]){grid-column:1/-1;grid-row:2;width:100%;min-width:0;box-sizing:border-box;border-radius:8px}
+  .fc-panel .fc-control small{grid-column:2;grid-row:1;opacity:1}
+  .fc-panel .fc-number{width:68px;color:inherit;background:var(--fc-field);font:inherit;font-size:13px;border:1px solid var(--fc-border);border-radius:7px;padding:4px 6px}
+  .fc-panel input[type=checkbox]{appearance:none;width:36px;height:21px;border-radius:15px;background:var(--fc-border);cursor:pointer;margin:0;padding:3px;box-sizing:border-box}
+  .fc-panel input[type=checkbox]:before{content:"";display:block;background:var(--fc-ink);width:15px;height:15px;border-radius:50%;transition:transform .15s}
+  .fc-panel input[type=checkbox]:checked{background:var(--fc-accent)}
+  .fc-panel input[type=checkbox]:checked:before{transform:translateX(15px);background:var(--fc-card)}
+  .fc-panel .fc-disabled,.fc-panel select:disabled{opacity:.5}
+  .fc-panel .fc-preview-header .fc-control{display:flex;flex-direction:row}
+  .fc-panel .fc-preview-header .fc-control input{flex-shrink:0}
+  .fc-panel .fc-tools,.fc-panel .fc-preview-header{flex-wrap:wrap;gap:8px}
+  .fc-panel .fc-btn,.fc-panel select{border-radius:8px;min-height:36px;max-width:100%}
+  .fc-panel textarea{max-width:100%;box-sizing:border-box}
+  .fc-panel .fc-hint{overflow-wrap:anywhere}
   @media(prefers-reduced-motion:reduce){.fc-track{transition:none!important}}
   `;
   function el(tag, className, text) {
@@ -1218,13 +1303,20 @@ const Core = window.FloatingCloudCore;
       if(!(s.debug&&s.forceGlow) && (!s.chorusGlowEnabled || !s.enableWordScan || s.chorusGlowIntensity<=0))
         this.setGlow(false);
     }
+    setTint(tint){
+      if(this.tint===tint)return;
+      this.tint=tint;
+      const active=/^#[0-9a-f]{6}$/i.test(tint);
+      this.stage.classList.toggle('fc-album-edge',active);
+      if(active)this.stage.style.setProperty('--fc-album',tint);
+    }
     setLines(lines, upgrading=false) {
       if (this.lines === lines) return;
       if(!upgrading)this.setGlow(false);
       this.lines = Array.isArray(lines) ? lines : [];
       ++this.renderTrackId;
       this.cancelTransition(); this.index = null;
-      if (this.settings) this.applySettings(this.settings);
+      if(this.settings)this.pairMode=Boolean(this.settings.showTranslation && this.lines.some(line=>String(line?.translation||'').trim()));
     }
     cancelTransition() {
       ++this.generation;
@@ -1258,6 +1350,12 @@ const Core = window.FloatingCloudCore;
         halo.setAttribute?.('aria-hidden','true');box.append(halo);
       }
       const timed=!translation&&Core.wordScanProgress(line,line?.time??0)!==null;
+      if(timed && this.settings.albumEdge && this.settings.lyricsPriority==='word'){
+        for(const part of ['outer','inner','core']){
+          const light=el('span','fc-album-light fc-album-'+part,content);
+          light.setAttribute?.('aria-hidden','true');box.append(light);
+        }
+      }
       this.scanRows[rowIndex]=translation?null:{mode:timed?'yrc':'lrc',node:box,lineIndex};
       r.append(box);
       r.fcLineIndex=lineIndex;
@@ -1282,6 +1380,7 @@ const Core = window.FloatingCloudCore;
       this.rows.forEach((r,i)=>{
         const text=widths[i];
         if(!Number.isFinite(text))return;
+        if(this.scanRows[i])this.scanRows[i].width=text;
         const extra=Math.max(0,text-available);
         r.classList.toggle('fc-wide',extra>0);
         r.fcTravel=extra;
@@ -1317,6 +1416,29 @@ const Core = window.FloatingCloudCore;
         ? (scan.mode==='yrc' ? (Core.wordScanProgress(line,timeMs) ?? 0) : progress)
         : 0;
       const bounded=Math.max(0,Math.min(1,value));
+      const word=this.settings.lyricsPriority==='word' && scan.mode==='yrc' && this.settings.enableWordScan;
+      if(scan.lastValue===bounded && scan.word===word && scan.tint===this.tint &&
+         scan.width===scan.lastWidth && scan.playing===this.playing)return;
+      scan.lastValue=bounded;scan.word=word;scan.tint=this.tint;
+      scan.lastWidth=scan.width;scan.playing=this.playing;
+      scan.node.classList.toggle('fc-word-fill',word);
+      if(word){
+        const delta=bounded-scan.previous;
+        const smooth=this.playing && bounded>0 && bounded<1 && delta>=-.02 && delta<=.35;
+        scan.node.classList.toggle('fc-word-smooth',Boolean(smooth));
+        scan.node.style.setProperty('--fc-word-fill',(bounded*100).toFixed(3)+'%');
+        if(this.settings.albumEdge && this.tint){
+          const edge=Math.min(.28,1.296*this.settings.fontSize/Math.max(1,scan.width||1));
+          const smoothStep=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+          const enter=smoothStep(1-bounded/edge),exit=smoothStep(1-(1-bounded)/edge);
+          scan.node.style.setProperty('--fc-shift',(.72*(exit-enter))+'em');
+          scan.node.style.setProperty('--fc-gain',String(.75*(1-enter)*(1-exit)));
+        }
+        scan.previous=bounded;
+      }else if(scan.previous!==undefined){
+        scan.node.classList.remove('fc-word-smooth');
+        scan.previous=undefined;
+      }
       scan.node.style.setProperty('--fc-progress',(bounded*100).toFixed(3) + '%');
       scan.node.classList.toggle('fc-feather-active',bounded>0 && bounded<1);
     }
@@ -1379,11 +1501,15 @@ const Core = window.FloatingCloudCore;
     update(index, progress, timeMs, chorusActive=false) {
       this.setGlow(Boolean((this.settings?.debug && this.settings.forceGlow) || chorusActive && this.settings?.chorusGlowEnabled &&
         this.settings?.enableWordScan && this.settings?.chorusGlowIntensity>0));
-      this.stage.style.opacity='1'; this.lastPosition=timeMs;
+      if(this.stage.style.opacity!=='1')this.stage.style.opacity='1';
+      this.lastPosition=timeMs;
       for(const row of this.rows){
         if(row.fcTravel && row.fcLineIndex===index)this.scrollRow(row,timeMs);
       }
       if (index<0) {index=0;progress=0;}
+      if(!this.busy && index===this.index){
+        this.renderScan(progress,timeMs,this.scanRows[0]);return;
+      }
       const target=this.frameAt(index,progress,timeMs);
       if (this.index === null) {
         this.index=index;this.draw();
@@ -1660,13 +1786,18 @@ const spectrumBars=Array.from({length:32},(_,i)=>{
  const bar=document.createElement('span');bar.dataset.index=String(i);spectrumEl.append(bar);return bar;
 });
 let spectrumTargets=spectrumBars.map(()=>0),spectrumVisuals=spectrumBars.map(()=>0),lastSpectrumTime=0,spectrumRendered=false;
+let visibleHost=true,paintFrame=0,spectrumFrame=0;
+function wake(){
+ if(!visibleHost || document.hidden)return;
+ if(!paintFrame)paintFrame=requestAnimationFrame(raf);
+ if(!spectrumFrame && (pureMusic || spectrumRendered))spectrumFrame=requestAnimationFrame(renderSpectrumFrame);
+}
 function renderSpectrumFrame(now){
+ spectrumFrame=0;
+ if(!visibleHost || document.hidden)return;
  // A native lyric window used to write 32 DOM bar heights at 60fps even
  // during ordinary songs. Only touch the spectrum DOM when it is visible.
- if(spectrumPhase==='exiting'){
-   requestAnimationFrame(renderSpectrumFrame);
-   return;
- }
+ if(spectrumPhase==='exiting')return;
  if(!pureMusic){
    if(spectrumRendered){
      spectrumRendered=false;
@@ -1674,13 +1805,12 @@ function renderSpectrumFrame(now){
      spectrumBars.forEach(bar=>{bar.style.height='8px'});
    }
    lastSpectrumTime=0;
-   requestAnimationFrame(renderSpectrumFrame);
    return;
  }
  // 30fps cap reduces WebView2 layout/compositor pressure while keeping
  // spectrum smooth on lower-end Windows GPUs. Lyrics stay at native rAF rate.
  if(lastSpectrumTime && now-lastSpectrumTime<30){
-   requestAnimationFrame(renderSpectrumFrame);
+   spectrumFrame=requestAnimationFrame(renderSpectrumFrame);
    return;
  }
  spectrumRendered=true;
@@ -1691,11 +1821,12 @@ function renderSpectrumFrame(now){
    const old=spectrumVisuals[i],rate=target>old?.70:.35;
    const value=old+(target-old)*(1-Math.pow(1-rate,elapsed));
    spectrumVisuals[i]=value;
-   bar.style.height=Math.round(8+value*62)+'px';
+   const height=Math.round(8+value*62)+'px';
+   if(bar.style.height!==height)bar.style.height=height;
  });
- requestAnimationFrame(renderSpectrumFrame);
+ if(pureMusic && (playStatus || spectrumVisuals.some(value=>value>.005)))
+   spectrumFrame=requestAnimationFrame(renderSpectrumFrame);
 }
-requestAnimationFrame(renderSpectrumFrame);
 function renderPlayState(){drawIcon(document.getElementById('play-pause'),playStatus?'pause':'play');}
 function applyLyricRows(fade=false){
  clearTimeout(swapTimer);swapTimer=null;
@@ -1704,11 +1835,11 @@ function applyLyricRows(fade=false){
    stage.style.transition='opacity 170ms ease';stage.style.opacity='0.12';
    swapTimer=setTimeout(()=>{
      swapTimer=null;
-     view.setLines(lines);view.applySettings(settings);
-     displayedSearching=searching;stage.style.opacity='1';
+     view.setLines(lines);
+     displayedSearching=searching;stage.style.opacity='1';wake();
    },170);
  }else{
-   view.setLines(lines);view.applySettings(settings);
+   view.setLines(lines);
    displayedSearching=searching;
  }
 }
@@ -1743,19 +1874,27 @@ function startSpectrumExit(){
  spectrumTimer=setTimeout(()=>{
    if(ticket!==spectrumTicket)return;
    root.classList.remove('spectrum-exiting','spectrum-exit-active');spectrumPhase='lyrics';
-   if(view.lines!==lines)applyLyricRows(displayedSearching&&!searching&&lines.length>0);
+   wake();if(view.lines!==lines)applyLyricRows(displayedSearching&&!searching&&lines.length>0);
  },380);
 }
 function receive(message){
   if (!message || typeof message !== 'object')return;
+  if(message.type==='visible')visibleHost=Boolean(message.payload);
+  if(message.type!=='spectrum' && message.type!=='timeline')wake();
   switch(message.type){
     case 'work':work=message.payload;applyLayout();break;
     case 'settings':settings=Core.normalizeSettings(message.payload);view.applySettings(settings);applyLayout();root.classList.toggle('width-adjusting',Boolean(message.payload?.widthGuide));root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);applySpectrumGeometry();break;
     case 'lyrics':{
       const p=message.payload||{};
+      view.setTint(settings.albumEdge?p.tint||"": "");
       if(p.trackKey===lastTrackKey&&lines.length&&p.lines===undefined)return;
       const sameTrack=p.trackKey===lastTrackKey && !searching && !p.searching && !pureMusic && !p.pureMusic && lines.length;
       const wasSearching=searching;
+      const changedTrack=p.trackKey!==lastTrackKey;
+      if(changedTrack){
+        view.deferredLines=null;
+        if(p.pureMusic && view.lines.length){view.setLines([]);view.stage?.classList.add('fc-skip-stale');}
+      }
       lastTrackKey=String(p.trackKey||'');
       searching=Boolean(p.searching);
       chorusIntervals=Core.normalizeChorusIntervals(p.chorus,Number(p.durationMs)||0);
@@ -1764,8 +1903,10 @@ function receive(message){
             {time:0,duration:3600000,text:[p.title,p.artist].filter(Boolean).join(' — ')||'正在识别歌曲',words:[]},
             {time:3600000,duration:3600000,text:'正在获取歌词…',words:[]}
           ]
-        : Array.isArray(p.lines)?p.lines.slice(0,300):[];
+        : Array.isArray(p.lines)?p.lines.slice(0,500):[];
       pureMusic=Boolean(p.pureMusic)&&!searching;
+      if(!pureMusic)view.stage?.classList.remove('fc-skip-stale');
+      if(pureMusic)wake();
       const unchanged=p.revision!==undefined&&view.revision===p.revision;
       view.revision=p.revision;
       if(sameTrack && unchanged && !(settings.debug&&settings.simulate) && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
@@ -1780,6 +1921,7 @@ function receive(message){
         if(spectrumPhase==='exiting')settleSpectrum();
         else if(spectrumPhase==='lyrics')startSpectrumEntry();
       }else if(spectrumPhase==='spectrum'||spectrumPhase==='entering')startSpectrumExit();
+      else if(spectrumPhase==='exiting' && changedTrack)applyLyricRows();
       else if(spectrumPhase==='lyrics')applyLyricRows(wasSearching&&!searching&&lines.length>0);
       // During spectrum exit the last visible search/message frame stays
       // stable; the latest result is applied once the layers finish moving.
@@ -1788,7 +1930,9 @@ function receive(message){
     case 'timeline':{
       const p=message.payload||{};
       if(Number.isFinite(p.positionMs))clock.anchor(p.positionMs, Boolean(p.playing));
-      playStatus=Boolean(p.playing);renderPlayState();break;
+      if((!pureMusic && !searching) || playStatus!==Boolean(p.playing))wake();
+      if(playStatus!==Boolean(p.playing)){playStatus=Boolean(p.playing);renderPlayState();}
+      break;
     }
     case 'spectrum':
       if(Array.isArray(message.payload)&&message.payload.length) {
@@ -1814,23 +1958,33 @@ if(!window.chrome?.webview){
  lines=Core.parseNcmLyrics({yrc:{lyric:'[0,3000](0,800,0)窗外(800,700,0)的风(1500,1000,0)吹过\n[3000,3000](0,900,0)平凡(900,900,0)时刻(1800,900,0)发光\n[6000,3000](0,800,0)把日子(800,900,0)写成(1700,950,0)一首歌'}}).lines;
  view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();
 }
+document.addEventListener('visibilitychange',wake);
+window.addEventListener('pagehide',()=>{
+ visibleHost=false;cancelAnimationFrame(paintFrame);cancelAnimationFrame(spectrumFrame);
+ clearTimeout(swapTimer);clearTimeout(controlsTimer);cancelSpectrumTimer();view.destroy();
+});
 function raf(){
+ paintFrame=0;
+ if(!visibleHost || document.hidden)return;
+ view.playing=playStatus || Boolean(settings.debug&&settings.simulate);
  if(settings.debug&&settings.simulate){
    const t=performance.now()%9000;
    view.setLines(sample);view.update(Math.floor(t/3000),t%3000/3000,t,t<6000);
-   requestAnimationFrame(raf);return;
+   wake();return;
  }
  if(view.lines===sample)view.setLines(lines);
  if(view.deferredLines&&!view.busy){
    if(view.deferredLines===lines)view.setLines(lines,true);
    view.deferredLines=null;
  }
- const pos=searching?0:clock.position(),index=searching?0:Core.resolveIndex(lines,pos),progress=searching?0:Core.lyricProgress(lines,index,pos);
+ if((spectrumPhase!=='lyrics' && spectrumPhase!=='exiting') || swapTimer)return;
+ const pos=searching?0:clock.position(),index=searching?0:Core.resolveIndex(lines,pos);
+ const progress=searching?0:Core.lineProgress(lines,index,pos);
  const chorusActive=playStatus&&!searching&&!pureMusic&&
    Core.isChorusActive(chorusIntervals,pos-settings.offsetMs);
- if(spectrumPhase==='lyrics'&&!swapTimer)view.update(index,progress,pos,chorusActive);
- requestAnimationFrame(raf);
+ view.update(index,progress,pos,chorusActive);
+ if(view.busy || view.deferredLines || (playStatus && !searching && lines.length))wake();
 }
-requestAnimationFrame(raf);
+wake();
 })();
 </script></body></html>

@@ -50,6 +50,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overf
 #root.width-adjusting #resize-guide{opacity:1}
 #stage{z-index:2;width:100%;position:absolute;top:calc(var(--rows-top) - 32px);left:0;right:0;min-height:0;overflow:hidden;box-sizing:border-box;background:transparent!important;border:0;margin:0 auto;opacity:1;transform:translateY(0)}
 #stage .fc-track{top:32px}
+#stage.fc-skip-stale .fc-track{visibility:hidden}
 /* TBL's single text-shadow belongs to all rows; do not override its
    alpha-based primary/translation/secondary palette with FC's old filter. */
 #stage{cursor:grab}#stage:active{cursor:grabbing}
@@ -245,13 +246,18 @@ const spectrumBars=Array.from({length:32},(_,i)=>{
  const bar=document.createElement('span');bar.dataset.index=String(i);spectrumEl.append(bar);return bar;
 });
 let spectrumTargets=spectrumBars.map(()=>0),spectrumVisuals=spectrumBars.map(()=>0),lastSpectrumTime=0,spectrumRendered=false;
+let visibleHost=true,paintFrame=0,spectrumFrame=0;
+function wake(){
+ if(!visibleHost || document.hidden)return;
+ if(!paintFrame)paintFrame=requestAnimationFrame(raf);
+ if(!spectrumFrame && (pureMusic || spectrumRendered))spectrumFrame=requestAnimationFrame(renderSpectrumFrame);
+}
 function renderSpectrumFrame(now){
+ spectrumFrame=0;
+ if(!visibleHost || document.hidden)return;
  // A native lyric window used to write 32 DOM bar heights at 60fps even
  // during ordinary songs. Only touch the spectrum DOM when it is visible.
- if(spectrumPhase==='exiting'){
-   requestAnimationFrame(renderSpectrumFrame);
-   return;
- }
+ if(spectrumPhase==='exiting')return;
  if(!pureMusic){
    if(spectrumRendered){
      spectrumRendered=false;
@@ -259,13 +265,12 @@ function renderSpectrumFrame(now){
      spectrumBars.forEach(bar=>{bar.style.height='8px'});
    }
    lastSpectrumTime=0;
-   requestAnimationFrame(renderSpectrumFrame);
    return;
  }
  // 30fps cap reduces WebView2 layout/compositor pressure while keeping
  // spectrum smooth on lower-end Windows GPUs. Lyrics stay at native rAF rate.
  if(lastSpectrumTime && now-lastSpectrumTime<30){
-   requestAnimationFrame(renderSpectrumFrame);
+   spectrumFrame=requestAnimationFrame(renderSpectrumFrame);
    return;
  }
  spectrumRendered=true;
@@ -276,11 +281,12 @@ function renderSpectrumFrame(now){
    const old=spectrumVisuals[i],rate=target>old?.70:.35;
    const value=old+(target-old)*(1-Math.pow(1-rate,elapsed));
    spectrumVisuals[i]=value;
-   bar.style.height=Math.round(8+value*62)+'px';
+   const height=Math.round(8+value*62)+'px';
+   if(bar.style.height!==height)bar.style.height=height;
  });
- requestAnimationFrame(renderSpectrumFrame);
+ if(pureMusic && (playStatus || spectrumVisuals.some(value=>value>.005)))
+   spectrumFrame=requestAnimationFrame(renderSpectrumFrame);
 }
-requestAnimationFrame(renderSpectrumFrame);
 function renderPlayState(){drawIcon(document.getElementById('play-pause'),playStatus?'pause':'play');}
 function applyLyricRows(fade=false){
  clearTimeout(swapTimer);swapTimer=null;
@@ -289,11 +295,11 @@ function applyLyricRows(fade=false){
    stage.style.transition='opacity 170ms ease';stage.style.opacity='0.12';
    swapTimer=setTimeout(()=>{
      swapTimer=null;
-     view.setLines(lines);view.applySettings(settings);
-     displayedSearching=searching;stage.style.opacity='1';
+     view.setLines(lines);
+     displayedSearching=searching;stage.style.opacity='1';wake();
    },170);
  }else{
-   view.setLines(lines);view.applySettings(settings);
+   view.setLines(lines);
    displayedSearching=searching;
  }
 }
@@ -328,19 +334,27 @@ function startSpectrumExit(){
  spectrumTimer=setTimeout(()=>{
    if(ticket!==spectrumTicket)return;
    root.classList.remove('spectrum-exiting','spectrum-exit-active');spectrumPhase='lyrics';
-   if(view.lines!==lines)applyLyricRows(displayedSearching&&!searching&&lines.length>0);
+   wake();if(view.lines!==lines)applyLyricRows(displayedSearching&&!searching&&lines.length>0);
  },380);
 }
 function receive(message){
   if (!message || typeof message !== 'object')return;
+  if(message.type==='visible')visibleHost=Boolean(message.payload);
+  if(message.type!=='spectrum' && message.type!=='timeline')wake();
   switch(message.type){
     case 'work':work=message.payload;applyLayout();break;
     case 'settings':settings=Core.normalizeSettings(message.payload);view.applySettings(settings);applyLayout();root.classList.toggle('width-adjusting',Boolean(message.payload?.widthGuide));root.style.setProperty('--fc-spectrum-color',Core.lyricPalette(settings.foregroundMode,Boolean(window.matchMedia?.('(prefers-color-scheme: light)')?.matches)).spectrum);applySpectrumGeometry();break;
     case 'lyrics':{
       const p=message.payload||{};
+      view.setTint(settings.albumEdge?p.tint||"": "");
       if(p.trackKey===lastTrackKey&&lines.length&&p.lines===undefined)return;
       const sameTrack=p.trackKey===lastTrackKey && !searching && !p.searching && !pureMusic && !p.pureMusic && lines.length;
       const wasSearching=searching;
+      const changedTrack=p.trackKey!==lastTrackKey;
+      if(changedTrack){
+        view.deferredLines=null;
+        if(p.pureMusic && view.lines.length){view.setLines([]);view.stage?.classList.add('fc-skip-stale');}
+      }
       lastTrackKey=String(p.trackKey||'');
       searching=Boolean(p.searching);
       chorusIntervals=Core.normalizeChorusIntervals(p.chorus,Number(p.durationMs)||0);
@@ -349,8 +363,10 @@ function receive(message){
             {time:0,duration:3600000,text:[p.title,p.artist].filter(Boolean).join(' — ')||'正在识别歌曲',words:[]},
             {time:3600000,duration:3600000,text:'正在获取歌词…',words:[]}
           ]
-        : Array.isArray(p.lines)?p.lines.slice(0,300):[];
+        : Array.isArray(p.lines)?p.lines.slice(0,500):[];
       pureMusic=Boolean(p.pureMusic)&&!searching;
+      if(!pureMusic)view.stage?.classList.remove('fc-skip-stale');
+      if(pureMusic)wake();
       const unchanged=p.revision!==undefined&&view.revision===p.revision;
       view.revision=p.revision;
       if(sameTrack && unchanged && !(settings.debug&&settings.simulate) && !swapTimer && spectrumPhase==="lyrics"){lines=view.deferredLines||view.lines;break;}
@@ -365,6 +381,7 @@ function receive(message){
         if(spectrumPhase==='exiting')settleSpectrum();
         else if(spectrumPhase==='lyrics')startSpectrumEntry();
       }else if(spectrumPhase==='spectrum'||spectrumPhase==='entering')startSpectrumExit();
+      else if(spectrumPhase==='exiting' && changedTrack)applyLyricRows();
       else if(spectrumPhase==='lyrics')applyLyricRows(wasSearching&&!searching&&lines.length>0);
       // During spectrum exit the last visible search/message frame stays
       // stable; the latest result is applied once the layers finish moving.
@@ -373,7 +390,9 @@ function receive(message){
     case 'timeline':{
       const p=message.payload||{};
       if(Number.isFinite(p.positionMs))clock.anchor(p.positionMs, Boolean(p.playing));
-      playStatus=Boolean(p.playing);renderPlayState();break;
+      if((!pureMusic && !searching) || playStatus!==Boolean(p.playing))wake();
+      if(playStatus!==Boolean(p.playing)){playStatus=Boolean(p.playing);renderPlayState();}
+      break;
     }
     case 'spectrum':
       if(Array.isArray(message.payload)&&message.payload.length) {
@@ -398,24 +417,34 @@ if(!window.chrome?.webview){
  lines=Core.parseNcmLyrics({yrc:{lyric:'[0,3000](0,800,0)窗外(800,700,0)的风(1500,1000,0)吹过\\n[3000,3000](0,900,0)平凡(900,900,0)时刻(1800,900,0)发光\\n[6000,3000](0,800,0)把日子(800,900,0)写成(1700,950,0)一首歌'}}).lines;
  view.setLines(lines);view.applySettings(settings);clock.anchor(0,true);playStatus=true;renderPlayState();
 }
+document.addEventListener('visibilitychange',wake);
+window.addEventListener('pagehide',()=>{
+ visibleHost=false;cancelAnimationFrame(paintFrame);cancelAnimationFrame(spectrumFrame);
+ clearTimeout(swapTimer);clearTimeout(controlsTimer);cancelSpectrumTimer();view.destroy();
+});
 function raf(){
+ paintFrame=0;
+ if(!visibleHost || document.hidden)return;
+ view.playing=playStatus || Boolean(settings.debug&&settings.simulate);
  if(settings.debug&&settings.simulate){
    const t=performance.now()%9000;
    view.setLines(sample);view.update(Math.floor(t/3000),t%3000/3000,t,t<6000);
-   requestAnimationFrame(raf);return;
+   wake();return;
  }
  if(view.lines===sample)view.setLines(lines);
  if(view.deferredLines&&!view.busy){
    if(view.deferredLines===lines)view.setLines(lines,true);
    view.deferredLines=null;
  }
- const pos=searching?0:clock.position(),index=searching?0:Core.resolveIndex(lines,pos),progress=searching?0:Core.lyricProgress(lines,index,pos);
+ if((spectrumPhase!=='lyrics' && spectrumPhase!=='exiting') || swapTimer)return;
+ const pos=searching?0:clock.position(),index=searching?0:Core.resolveIndex(lines,pos);
+ const progress=searching?0:Core.lineProgress(lines,index,pos);
  const chorusActive=playStatus&&!searching&&!pureMusic&&
    Core.isChorusActive(chorusIntervals,pos-settings.offsetMs);
- if(spectrumPhase==='lyrics'&&!swapTimer)view.update(index,progress,pos,chorusActive);
- requestAnimationFrame(raf);
+ view.update(index,progress,pos,chorusActive);
+ if(view.busy || view.deferredLines || (playStatus && !searching && lines.length))wake();
 }
-requestAnimationFrame(raf);
+wake();
 })();
 </script></body></html>'''
 # Inline renderer's css text onto document with a small boot script; reuse CSS verbatim from v0.3.

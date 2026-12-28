@@ -441,6 +441,7 @@ void initWebView() {
                                     if (!args || FAILED(args->get_IsSuccess(&success)) || !success) {state.store(3);return S_OK;}
                                     webReady=true; state.store(2);
                                     publishWorkArea(hwnd.load(),true);
+                                    sendToWeb("visible",visible?"true":"false");
                                     sendToWeb("settings",latestSettings);
                                     sendToWeb("lyrics",latestLyrics);
                                     sendToWeb("timeline",latestFrame);
@@ -590,6 +591,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
         }
         case kVisible:
             visible=wp!=0;observeLock();
+            sendToWeb("visible",visible?"true":"false");
             // Visibility is NEVER a layout operation. A post-show position
             // restore can race with a user drag or width adjustment.
             if(visible&&webReady) ShowWindow(h,SW_SHOWNOACTIVATE);
@@ -726,7 +728,7 @@ void stopHost() {
 bool postValue(UINT type,const char* raw) {
     HWND h=hwnd.load();
     if(!h||!raw) return false;
-    const size_t limit=type==kLyrics?512*1024:131072;
+    const size_t limit=type==kLyrics?4*1024*1024:131072;
     size_t n=strnlen_s(raw,limit+1);
     if(n==0||n>limit) return false;
     auto payload=std::make_unique<std::string>(raw,n);
@@ -836,6 +838,7 @@ static const char* spectrumStatus(void**) {
 }
 static const char* lyricsLookup(void** a){
     if(!a || !a[0])return "error";
+    if(strnlen_s(static_cast<const char*>(a[0]),8193)>8192)return "error";
     fc_lyrics::request(static_cast<const char*>(a[0]));
     return "started";
 }

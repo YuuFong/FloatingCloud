@@ -88,7 +88,10 @@ async def run():
       const layout=sent.at(-1).slice(7).split(',').map(Number);
       const lower=layout[2]>=layout[1] && layout[5]>=layout[2]+layout[4] && toolbar.getBoundingClientRect().top>=200;
       receive({type:'work',payload:{top:0,left:0,right:0,bottom:600*devicePixelRatio}});
-      receive({type:'settings',payload:{chorusGlowEnabled:true}});
+      receive({type:'settings',payload:{chorusGlowEnabled:true,lyricsPriority:'word'}});
+      const fill=getComputedStyle(document.querySelector('.fc-text-highlight'));
+      if(!fill.backgroundImage.includes('linear-gradient') || fill.opacity!=='0.75')return false;
+      receive({type:'settings',payload:{chorusGlowEnabled:true,lyricsPriority:'netease'}});
       const scan=getComputedStyle(document.querySelector('.fc-text-highlight'));
       return lower && !root.classList.contains('below') && scan.textShadow!=='none';
    }""")

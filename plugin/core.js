@@ -32,6 +32,7 @@
     spectrumMode: 'auto',
     offsetMs: 0, animationSpeed: 1, rollBlur: false, showTranslation: false,
     enableWordScan: true,
+    albumEdge: false,
     glowMode:"progress", chorusGlowEnabled: false, chorusGlowIntensity: 30, chorusGlowStyle: 'soft',
     lyricsMode: 'online-first',
     lyricsPriority: 'word',
@@ -101,6 +102,7 @@
       animationSpeed: clamp(number(v.animationSpeed, 1), .5, 2),
       showTranslation: Boolean(v.showTranslation), // original + translation when provided
       enableWordScan: Boolean(v.enableWordScan),
+      albumEdge: v.albumEdge===true,
       glowMode: v.glowMode==="line"?"line":"progress",
       chorusGlowEnabled: Boolean(v.chorusGlowEnabled),
       chorusGlowIntensity: clamp(number(v.chorusGlowIntensity, 30), 0, 100),
@@ -298,13 +300,13 @@
     const mark=Number(song.mark);
     return Number.isSafeInteger(mark) && mark>0 && (Math.floor(mark/131072)%2===1);
   }
-  function shouldDisplaySpectrum(lines, pureMusic=false, searching=false, mode='auto', trackInstrumental=false) {
+  function shouldDisplaySpectrum(lines, pureMusic=false, searching=false, mode='auto', trackInstrumental=false, placeholder) {
     if(mode==='lyrics-only')return false;
     if(mode==='force-spectrum')return true;
     if(searching)return false;
     if(pureMusic || trackInstrumental)return true;
     if(!Array.isArray(lines)||lines.length===0)return true;
-    return isInstrumentalRecord(lines);
+    return placeholder??isInstrumentalRecord(lines);
   }
   function resolveIndex(lines, timeMs) {
     if (!lines.length) return -1;
@@ -397,7 +399,40 @@
       reset() { basePosition = 0; baseStamp = now(); playing = false; }
     };
   }
-  return { geometry,layoutControls,debugFlags,DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
+  function albumTint(data){
+    const bins=new Map();
+    for(let i=0;i<data.length;i+=4){
+      const r=data[i],g=data[i+1],b=data[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b);
+      if(data[i+3]<160 || hi<24 || lo>235 || hi-lo<12)continue;
+      const key=(r>>5)*64+(g>>5)*8+(b>>5);
+      const bin=bins.get(key)||[0,0,0,0,0];
+      bin[0]+=r;bin[1]+=g;bin[2]+=b;bin[3]++;bin[4]+=hi-lo;
+      bins.set(key,bin);
+    }
+    let best=null;
+    for(const bin of bins.values())if(!best||bin[4]>best[4])best=bin;
+    if(!best)return '';
+    const c=best.slice(0,3).map(x=>x/best[3]),sat=1.6,white=.30;
+ const [R,G,B]=c.map(x=>x<=10?x/3294.6:((x/255+.055)/1.055)**2.4);
+ const l=Math.cbrt(.41222147*R+.53633254*G+.05144599*B);
+ const m=Math.cbrt(.2119035*R+.68069955*G+.10739696*B);
+ const s=Math.cbrt(.08830246*R+.28171884*G+.6299787*B);
+ const a=1.9779985*l-2.4285922*m+.4505937*s,b=.025904*l+.7827718*m-.8086758*s;
+ const hue=Math.atan2(b,a),green=Math.exp(-(((hue-2.62)/.69)**2));
+ const chroma=.098*sat*(1-white)*(1-.32*green)*Math.min(1,Math.hypot(a,b)/.055);
+ const light=.78*(1-white)+white;
+    // OKLCH to sRGB, matching the demo's canvas output.
+    const x=Math.cos(hue)*chroma,y=Math.sin(hue)*chroma;
+    const L=(light+.3963377774*x+.2158037573*y)**3;
+    const M=(light-.1055613458*x-.0638541728*y)**3;
+    const S=(light-.0894841775*x-1.291485548*y)**3;
+    const rgb=[4.0767416621*L-3.3077115913*M+.2309699292*S,
+      -1.2684380046*L+2.6097574011*M-.3413193965*S,
+      -.0041960863*L-.7034186147*M+1.707614701*S];
+    return '#'+rgb.map(v=>Math.round(255*clamp(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055,0,1)).toString(16).padStart(2,'0')).join('');
+  }
+
+  return { albumTint, geometry,layoutControls,debugFlags,DEFAULTS, FONT_OPTIONS, WEIGHT_OPTIONS, normalizeSettings, lyricPalette, parseLrc, parseYrc,
     attachTranslations, parseNcmLyrics, parseLyricsfile, parseLrclibRecord,
     isInstrumentalPlaceholder, isLyricCredit, isInstrumentalRecord, isNcmInstrumental, shouldDisplaySpectrum, resolveIndex, lineProgress, wordProgress, wordScanProgress, lyricProgress, restoreLyricSpacing, normalizeChorusIntervals, isChorusActive, createClock };
 });

@@ -71,7 +71,7 @@ std::string launch(const std::string& json,uint64_t generation) {
             std::string data((std::istreambuf_iterator<char>(stream)),std::istreambuf_iterator<char>());
             stream.close();DeleteFileW(partial.c_str());
             std::lock_guard<std::mutex> lock(guard);
-            if(generation==version && data.size()<=512*1024)latestOutput=std::move(data);
+            if(generation==version && data.size()<=4*1024*1024)latestOutput=std::move(data);
         }
     }
     if(status==WAIT_TIMEOUT) {
@@ -80,12 +80,12 @@ std::string launch(const std::string& json,uint64_t generation) {
     }
     CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
     DeleteFileW(partial.c_str());DeleteFileW((partial+L".tmp").c_str());
-    if(status!=WAIT_OBJECT_0){DeleteFileW(dest.c_str());return {};}
+    if(status!=WAIT_OBJECT_0){DeleteFileW(dest.c_str());return R"({"trackKey":"","error":"timeout","lines":[]})";}
     std::ifstream input(dest,std::ios::binary);
     if(!input)return {};
     std::string text((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
     input.close();DeleteFileW(dest.c_str());
-    if(text.size()>512*1024)return {};
+    if(text.size()>4*1024*1024)return {};
     return text;
 }
 void run() {
@@ -101,7 +101,8 @@ void run() {
         auto result=launch(request,generation);
         {
             std::lock_guard<std::mutex> lock(guard);
-            if(generation==version)latestOutput=std::move(result);
+            if(generation==version && !result.empty())latestOutput=std::move(result);
+            else if(generation==version && latestOutput.empty())latestOutput=R"({"trackKey":"","error":"api","lines":[]})";
         }
     }
 }

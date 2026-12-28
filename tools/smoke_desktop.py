@@ -19,7 +19,7 @@ assert 'fc-line-translation{font-size:calc(var(--fc-font-size) - var(--fc-delta)
 assert 'fc-line-secondary{font-size:calc(var(--fc-font-size) - var(--fc-delta))' in html, 'next lyric should use its own smaller font metrics'
 assert 'lyricPalette(settings.foregroundMode' in html, 'theme-derived lyric palette missing'
 assert 'top:calc(var(--rows-top) + var(--fc-line-pitch,53px))' in html, 'spectrum center must align just above lyric-row midpoint'
-assert "bar.style.height=Math.round(8+value*62)+'px'" in html, 'spectrum height increase missing'
+assert "const height=Math.round(8+value*62)+'px'" in html, 'spectrum height increase missing'
 assert "root.style.setProperty('--fc-line-pitch'" in html, 'spectrum center must update with lyric line pitch'
 assert '--fc-color' in html and 'fc-line-translation' in html, 'TBL color hierarchy missing'
 assert 'text-shadow:0 1px 2px rgba(0,0,0,.36)' not in html, 'stacked text shadows darken the scan layers'

@@ -1,7 +1,7 @@
 // Uses TaskbarLyrics.Core v1.7.4's resolution coordinator and Lyricify sources.
 // Netease song IDs go directly to TBL's Netease source; local files use its provider.
 using System.Text;
-using System.Net.NetworkInformation;
+
 using System.Diagnostics;
 using System.Text.Json;
 using TaskbarLyrics.Core.Abstractions;
@@ -130,7 +130,11 @@ static partial class Program
             Response? hit;
             try{hit=await ResolveOne(q,source,budget.Token);}
             catch(OperationCanceledException){error="timeout";continue;}
-            catch(HttpRequestException){error="network";continue;}
+            catch(HttpRequestException ex){error=ex.StatusCode.HasValue?"api":"network";continue;}
+            catch(Exception ex) when(ex is JsonException or FormatException or InvalidDataException){error="parse";continue;}
+            catch(Exception ex) when(ex is not OutOfMemoryException){error="api";continue;}
+            if(source.ApiError)error="api";
+            if(hit==null && source.HasPayload)error??="parse";
             if(source.NetworkError)error="network";
             if(source.TimedOut||budget.IsCancellationRequested)error="timeout";
             if(source.Instrumental)return new Response(q.TrackKey,"Netease","instrumental",true,[],null);
@@ -145,7 +149,7 @@ static partial class Program
                         x.text.Replace(" ","")==l.text.Replace(" ","")).Take(2).ToArray();
                     if(matches.Length==1)hit.lines[i]=l with {translation=matches[0].translation};
                 }
-                return hit;
+                return q.PreferNetease && error!=null?hit with {error=error}:hit;
             }
             if(best!=null)continue;
             best=hit;
@@ -215,7 +219,7 @@ static partial class Program
             ? q.Mode : "online-first";
         // Interface availability is only a hint. User-controlled local-only
         // remains deterministic on planes/trains even with a captive Wi-Fi.
-        bool online=mode!="local-only" && !q.OfflineHint && NetworkInterface.GetIsNetworkAvailable();
+        bool online=mode!="local-only" && !q.OfflineHint;
         using var total=new CancellationTokenSource(TimeSpan.FromSeconds(11));
         Response? local=null, remote=null;
         if(mode=="local-first" || !online)
@@ -230,7 +234,7 @@ static partial class Program
             // failures must never block a train user's local files indefinitely.
             using var onlineTimeout=CancellationTokenSource.CreateLinkedTokenSource(total.Token);
             onlineTimeout.CancelAfter(TimeSpan.FromSeconds(7));
-            try {remote=await LookupOnline(q,onlineTimeout.Token);}catch(OperationCanceledException){}
+            try {remote=await LookupOnline(q,onlineTimeout.Token);}catch(OperationCanceledException){remote=new Response(q.TrackKey,"","none",false,[],"timeout");}
             if(remote is {pureMusic:true})return remote;
             if(remote is {lines.Length:>0})return remote;
         }
@@ -238,7 +242,7 @@ static partial class Program
         {
             try {local=await LookupLocal(q,total.Token);}catch(OperationCanceledException){}
             if(local is {pureMusic:true})return local;
-            if(local is {lines.Length:>0})return local;
+            if(local is {lines.Length:>0})return local with {error=remote?.error};
         }
         return remote??local??new Response(q.TrackKey,"","none",false,[],
             online?"no verified online or local timed lyrics":"offline-no-local-lyrics");
@@ -264,7 +268,7 @@ static partial class Program
             return 0;
         }catch(Exception e) {
             try {
-                var response=new Response("","","none",false,[],e.GetType().Name);
+                var response=new Response("","","none",false,[],e switch {OperationCanceledException=>"timeout", HttpRequestException h when h.StatusCode==null=>"network", JsonException or FormatException=>"parse", _=>"api"});
                 await File.WriteAllTextAsync(output,JsonSerializer.Serialize(response),new UTF8Encoding(false));
             }catch{ /* parent treats absent output as unavailable */ }
             return 1;
@@ -275,7 +279,7 @@ static partial class Program
 sealed class CheckedSource(ILyricSource inner,Request q):ILyricSource
 {
     public LyricProviderId ProviderId=>inner.ProviderId;
-    public bool NetworkError,Instrumental,TimedOut;
+    public bool NetworkError,Instrumental,TimedOut,ApiError,HasPayload;
     internal static string Edition(string title)=>string.Join("|",System.Text.RegularExpressions.Regex.Matches(
         title.ToLowerInvariant(),@"\b(live|cover|remix|demo|acoustic|instrumental|remaster(?:ed)?|karaoke|edit|sped up|slowed)\b|现场|演唱会|翻唱|伴奏|重制|合唱|录音室|加速|降调|不插电").Select(m=>m.Value));
     public async Task<IReadOnlyList<SourceTrackCandidate>> SearchAsync(LyricSearchPlan plan,CancellationToken token=default)
@@ -287,7 +291,7 @@ sealed class CheckedSource(ILyricSource inner,Request q):ILyricSource
                 : Edition(c.Title)==Edition(q.Title) && q.Artist.Length>0 && q.DurationMs>0 &&
                   c.Duration.TotalMilliseconds>0 && Math.Abs(c.Duration.TotalMilliseconds-q.DurationMs)<=3000).ToArray();
         }catch(OperationCanceledException){TimedOut=true;throw;}
-        catch(HttpRequestException){NetworkError=true;throw;}
+        catch(HttpRequestException ex){ApiError=ex.StatusCode.HasValue;NetworkError=!ApiError;throw;}
     }
     public async Task<RawLyricPayload?> FetchAsync(SourceTrackCandidate candidate,CancellationToken token=default)
     {
@@ -297,18 +301,21 @@ sealed class CheckedSource(ILyricSource inner,Request q):ILyricSource
             if(inner is NeteaseLyricSource && q.NcmId>0){
                 var r=await Lyricify.Lyrics.Helpers.ProviderHelper.NeteaseApi
                     .GetLyricNew(candidate.CandidateId).WaitAsync(token);
-                if(r==null){NetworkError=true;return null;}
+                if(r==null){ApiError=true;return null;}
                 if(r.Uncollected)return null;
                 if(r.Nolyric){Instrumental=true;return null;}
                 var yrc=!string.IsNullOrWhiteSpace(r.Yrc?.Lyric);
                 var body=yrc?r.Yrc?.Lyric:r.Lrc?.Lyric;
                 if(string.IsNullOrWhiteSpace(body))return null;
+                HasPayload=true;
                 return new RawLyricPayload(ProviderId,candidate.CandidateId,
                     yrc?LyricPayloadFormat.Yrc:LyricPayloadFormat.Lrc,body,
                     yrc?r.Ytlrc?.Lyric??r.Tlyric?.Lyric:r.Tlyric?.Lyric,false,false,new Dictionary<string,string>());
             }
-            return await inner.FetchAsync(candidate,token);
+            var payload=await inner.FetchAsync(candidate,token);
+            HasPayload|=payload!=null;
+            return payload;
         }
-        catch(HttpRequestException){NetworkError=true;throw;}
+        catch(HttpRequestException ex){ApiError=ex.StatusCode.HasValue;NetworkError=!ApiError;throw;}
     }
 }
